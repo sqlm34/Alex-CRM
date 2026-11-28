@@ -12,3 +12,21 @@ export function withTimeOffDates<T extends { date: string; jobs: unknown[] }>(gr
   }
   return [...result.values()].sort((a, b) => a.date.localeCompare(b.date))
 }
+
+type TimedJob = { id: string; window: string }
+
+function timelineStart(value?: string | null) {
+  const match = String(value || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i)
+  if (!match) return Number.MAX_SAFE_INTEGER
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  if (hours < 1 || hours > 12 || minutes > 59) return Number.MAX_SAFE_INTEGER
+  return (hours % 12 + (match[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + minutes
+}
+
+export function scheduleTimelineRows<T extends TimedJob>(group: { jobs: T[]; blocks: AvailabilityBlock[] }) {
+  return [
+    ...group.blocks.map(block => ({ block, start: block.all_day ? -1 : timelineStart(block.service_window) } as const)),
+    ...group.jobs.map(job => ({ job, start: timelineStart(job.window) } as const)),
+  ].sort((a, b) => a.start - b.start)
+}

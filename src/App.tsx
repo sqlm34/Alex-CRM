@@ -1,7 +1,7 @@
 import { paymentReview } from './paymentReview'
 import { Autocomplete, useJsApiLoader } from '@react-google-maps/api'
 import { NestwiseSync } from './NestwiseSync'
-import { withTimeOffDates } from './schedule-time-off'
+import { scheduleTimelineRows, withTimeOffDates } from './schedule-time-off'
 import { bookingCalendarFile } from '../shared/bookingCalendar'
 import { BookingConfirmationDialog } from './BookingConfirmationDialog'
 import { useBookingStep } from './useBookingStep'
@@ -6149,83 +6149,89 @@ export function ScheduleTimeline({
               </div>
               <div className="schedule-job-stack">
                 {!group.jobs.length && !group.blocks.length ? <div className="empty-state compact">No jobs scheduled today</div> : null}
-                {group.blocks.map(block => (
-                  <button type="button" className="schedule-time-off" key={block.id} onClick={onOpenTimeOff}>
-                    <CalendarPlus size={23} aria-hidden="true" />
-                    <span><strong>Time Off</strong><span>{block.all_day ? 'All day' : formatBookingWindow(block.service_window || '')}</span>{block.reason ? <small>{block.reason}</small> : null}</span>
-                  </button>
-                ))}
-                {group.jobs.map((job) => (
-                  <article className={`schedule-card${job.bookingSource === 'website' ? ' website-order' : ''}`} key={job.id}>
-                    <span className={`schedule-card-bar ${job.status}`} />
-                    <button
-                      className="schedule-card-menu"
-                      type="button"
-                      aria-label={`Open ORDER# ${orderNumbers.get(job.id) || formatOrderNumber(1)} menu`}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        setOpenMenuJobId((current) => (current === job.id ? null : job.id))
-                      }}
-                    >
-                      <MoreHorizontal size={16} strokeWidth={2.4} />
-                    </button>
-                    {openMenuJobId === job.id ? (
-                      <div className="schedule-card-popover">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuJobId(null)
-                            onDoneJob(job.id)
-                          }}
-                        >
-                          Done
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuJobId(null)
-                            onCancelJob(job.id)
-                          }}
-                        >
-                          Canceled
-                        </button>
-                        <button
-                          className="danger"
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuJobId(null)
-                            onDeleteJob(job.id)
-                          }}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    ) : null}
-                    <button className="schedule-card-open" type="button" onClick={() => onOpenJob(job.id)}>
-                      <span className="schedule-card-body">
-                      <span className="schedule-card-meta">
-                        <span className="order-label">ORDER# {orderNumbers.get(job.id) || formatOrderNumber(1)}</span>
-                        {job.status !== 'new' ? <><span className="schedule-card-separator" /><span>{statusLabels[job.status]}</span></> : null}
-                      </span>
-                      <span className="booking-source-badge">{jobSourceLabel(job)}</span>
-                      <strong>
-                        {formatBookingWindow(job.window)}
-                        <span> ({job.appliance})</span>
-                      </strong>
-                      <span className="schedule-card-customer">{job.customer}</span>
-                      <span className="schedule-card-address">
-                        <MapPin size={18} />
-                        {job.address}
-                      </span>
-                      <span className="schedule-card-footer">
-                        {job.status !== 'new' ? <span className={`schedule-status-badge ${job.status}`}>{statusLabels[job.status]}</span> : null}
-                        <span className="schedule-technician"><span>Technician:</span><span>{scheduleTechnicianLabel(job)}</span></span>
-                      </span>
-                      </span>
-                      <span className="schedule-avatar">{technicianInitials(job)}</span>
-                    </button>
-                  </article>
-                ))}
+                {scheduleTimelineRows(group).map(row => {
+                  if ('block' in row) {
+                    const { block } = row
+                    return (
+                      <button type="button" className="schedule-time-off" key={`time-off:${block.id}`} onClick={onOpenTimeOff}>
+                        <CalendarPlus size={23} aria-hidden="true" />
+                        <span><strong>Time Off</strong><span>{block.all_day ? 'All day' : formatBookingWindow(block.service_window || '')}</span>{block.reason ? <small>{block.reason}</small> : null}</span>
+                      </button>
+                    )
+                  }
+                  const { job } = row
+                  return (
+                    <article className={`schedule-card${job.bookingSource === 'website' ? ' website-order' : ''}`} key={`job:${job.id}`}>
+                      <span className={`schedule-card-bar ${job.status}`} />
+                      <button
+                        className="schedule-card-menu"
+                        type="button"
+                        aria-label={`Open ORDER# ${orderNumbers.get(job.id) || formatOrderNumber(1)} menu`}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setOpenMenuJobId((current) => (current === job.id ? null : job.id))
+                        }}
+                      >
+                        <MoreHorizontal size={16} strokeWidth={2.4} />
+                      </button>
+                      {openMenuJobId === job.id ? (
+                        <div className="schedule-card-popover">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuJobId(null)
+                              onDoneJob(job.id)
+                            }}
+                          >
+                            Done
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuJobId(null)
+                              onCancelJob(job.id)
+                            }}
+                          >
+                            Canceled
+                          </button>
+                          <button
+                            className="danger"
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuJobId(null)
+                              onDeleteJob(job.id)
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      ) : null}
+                      <button className="schedule-card-open" type="button" onClick={() => onOpenJob(job.id)}>
+                        <span className="schedule-card-body">
+                        <span className="schedule-card-meta">
+                          <span className="order-label">ORDER# {orderNumbers.get(job.id) || formatOrderNumber(1)}</span>
+                          {job.status !== 'new' ? <><span className="schedule-card-separator" /><span>{statusLabels[job.status]}</span></> : null}
+                        </span>
+                        <span className="booking-source-badge">{jobSourceLabel(job)}</span>
+                        <strong>
+                          {formatBookingWindow(job.window)}
+                          <span> ({job.appliance})</span>
+                        </strong>
+                        <span className="schedule-card-customer">{job.customer}</span>
+                        <span className="schedule-card-address">
+                          <MapPin size={18} />
+                          {job.address}
+                        </span>
+                        <span className="schedule-card-footer">
+                          {job.status !== 'new' ? <span className={`schedule-status-badge ${job.status}`}>{statusLabels[job.status]}</span> : null}
+                          <span className="schedule-technician"><span>Technician:</span><span>{scheduleTechnicianLabel(job)}</span></span>
+                        </span>
+                        </span>
+                        <span className="schedule-avatar">{technicianInitials(job)}</span>
+                      </button>
+                    </article>
+                  )
+                })}
               </div>
             </div>
           </div>
