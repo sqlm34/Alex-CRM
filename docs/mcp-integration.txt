@@ -36,6 +36,13 @@ This route is active in production with public verified customer login enabled.
 For staging, substitute a separate Worker origin and a disposable Neon branch.
 
 ARCHITECTURE
+Production calendar policy (2026-11-29): the published alex-crm-api Worker rejects
+signed reviewer identities with HTTP 403 production_account_required before
+selecting reviewer storage, including tool discovery, reads and confirmations.
+Use verified customer OAuth for the live CRM calendar. Reviewer identities must
+use the separate staging endpoint; they are never promoted to live identities.
+Anonymous public reads and ordinary customer requests retain the live CRM path.
+
 Release recheck on 2026-10-25: 541 isolated PostgreSQL regression tests passed,
 11 MCP/confirmation UI tests passed, and MCP TypeScript checking passed.
 The official SDK connected to production, discovered all eight tools and
