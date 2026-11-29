@@ -20,7 +20,7 @@ async function fixture() {
     }};
   }else db = new PGlite();
   await db.exec(`create table jobs(id text primary key,payments jsonb default '[]',status text default 'new',paid boolean default false);`);
-  await db.exec(`create table offline_payments(id uuid primary key,job_id text references jobs,amount_cents integer,payment_date date,status text,method text,created_at timestamptz default now(),voided_at timestamptz,note text);`);
+  await db.exec(`create table offline_payments(id uuid primary key,job_id text references jobs,amount_cents integer,payment_date date,status text,method text,created_at timestamptz default now(),voided_at timestamptz,note text,void_reason text);`);
   await db.exec(`create table stripe_payment_attempts(id text primary key,job_id text references jobs,internal_status text,stripe_status text,charge_amount_cents integer,actual_fee_cents integer,actual_net_cents integer,currency text,metadata jsonb);
     create table parts_receipts(id text primary key,job_id text references jobs,status text,content_hash text,data jsonb,deleted_at timestamptz,confirmed_at timestamptz,created_by text);`);
   await db.exec(await readFile(new URL('../migrations/2026-10-20_nestwise_outbox.sql', import.meta.url), 'utf8'));
@@ -482,6 +482,45 @@ test('status counts captured facts not yet processed separately from the deliver
  }finally{await db.close();}
 });
 
+
+test('erroneous check is reversed once, acknowledged, and followed by exact replacement receipts',async()=>{
+ const db=await fixture();
+ try{
+  for(const name of ['2026-11-04_nestwise_income_policy.sql','2026-11-05_nestwise_received_payments.sql','2026-11-29_nestwise_unpaid_cancellation.sql','2026-11-29_nestwise_recorded_payment_reversal.sql'])
+   await db.exec(await readFile(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const ids=['a8000000-0000-4000-8000-000000000001','a8000000-0000-4000-8000-000000000002','a8000000-0000-4000-8000-000000000003'];
+  const step=async (n=10)=>{for(let i=0;i<n;i++)await db.query('select nestwise_integration.process_changes(20)');};
+  const claim=async()=>(await db.query('select * from nestwise_integration.claim_delivery(20)')).rows;
+  const ack=async e=>db.query("select nestwise_integration.finish_delivery($1,$2,202,'acked','posted')",[e.id,e.lease_id]);
+  await db.exec("insert into jobs(id) values('check-reversal');update nestwise_integration.configuration set capture_enabled=true,done_or_parts_enabled=true");
+  const rows=[{id:ids[0],source:'offline',status:'succeeded',amount:'430.00'}];
+  const save=()=>db.query("update jobs set payments=$1::jsonb where id='check-reversal'",[JSON.stringify(rows)]);
+  const pay=(id,amount,day)=>db.query("insert into offline_payments(id,job_id,amount_cents,payment_date,status,method) values($1,'check-reversal',$2,$3,'succeeded','check')",[id,amount,day]);
+  await pay(ids[0],43000,'2026-10-27');await save();await step();
+  const original=(await claim())[0];await ack(original);
+  const voidedAt='2026-10-27T14:00:00.000Z';
+  await db.query("update offline_payments set status='voided',voided_at=$2,void_reason='Wrong payment' where id=$1",[ids[0],voidedAt]);
+  rows[0]={...rows[0],status:'voided',voidedAt};await save();await step();
+  const c=(await db.query("select id from nestwise_integration.changes where job_id='check-reversal' and source_kind='offline_payment' and after_data->>'status'='voided'")).rows[0].id;
+  const command='a8000000-0000-4000-8000-000000000004';
+  const reverse=()=>db.query("select nestwise_integration.confirm_payment_entry_reversal($1,$2,'owner','Original check was entered in error') id",[command,c]);
+  for(let i=0;i<2;i++)assert.equal((await reverse()).rows[0].id,command);
+  await step();
+  assert.equal((await db.query("select processed_capture_revision as rev from nestwise_integration.order_streams where job_id='check-reversal'")).rows[0].rev,3);
+  const reversal=(await claim())[0];await ack(reversal);
+  const body=JSON.parse(reversal.body);
+  assert.equal(body.type,'job.payment_entry_reversed');assert.equal(body.reference_event_id,original.id);
+  assert.equal(body.amount_cents,43000);assert.equal(body.paid_at,'2026-10-27T00:00:00.000Z');
+  for(const [i,amount,day] of [[1,27000,'2026-10-28'],[2,16000,'2026-10-29']]){
+   await pay(ids[i],amount,day);rows.push({id:ids[i],source:'offline',status:'succeeded',amount:String(amount/100)});await save();
+  }
+  await db.exec("update jobs set status='complete' where id='check-reversal'");
+  await step();
+  const events=(await db.query("select body from nestwise_integration.outbox where job_id='check-reversal' order by order_revision")).rows.map(e=>JSON.parse(e.body));
+  assert.deepEqual(events.map(e=>[e.type,e.amount_cents]),[['job.payment_recorded',43000],['job.payment_entry_reversed',43000],['job.payment_recorded',27000],['job.payment_recorded',16000],['job.financials_finalized',undefined]]);
+  assert.deepEqual(events.at(-1).totals,{payments_cents:43000,refunds_cents:0,fees_net_cents:0,parts_net_cents:0});
+ }finally{await db.close();}
+});
 
 test('operator retry preserves event identity, is idempotent and cannot bypass financial review',async()=>{
  const db=await fixture();
