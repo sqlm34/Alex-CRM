@@ -506,3 +506,17 @@ test('operator retry preserves event identity, is idempotent and cannot bypass f
   await db.exec("update nestwise_integration.order_streams set review_reason='acceptance_hold' where job_id='restore-reviewed'");
  }finally{await db.close();}
 });
+
+test('status counts captured facts not yet processed separately from the delivery queue',async()=>{
+ const db=await fixture();try{
+  const migration=await readFile(new URL('../migrations/2026-11-29_nestwise_sync_backlog.sql',import.meta.url),'utf8');
+  await db.exec(migration);await db.exec(migration);
+  const status=async()=> (await db.query("select nestwise_integration.sync_status('zz') as result")).rows[0].result;
+  await db.exec("insert into jobs(id) values('queue');update nestwise_integration.configuration set capture_enabled=true; insert into offline_payments(id,job_id,amount_cents,payment_date,status,method) values('88000000-0000-4000-8000-000000000090','queue',100,'2026-11-28','succeeded','cash')");
+  let value=await status();
+  assert.equal(value.unprocessed,1);assert.equal(value.pending,0);assert.deepEqual(value.orders,[]);
+  await db.exec('select nestwise_integration.process_changes()');
+  value=await status();
+  assert.equal(value.unprocessed,0);assert.equal(value.pending,1);
+ }finally{await db.close();}
+});

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
-import { deliverNestwise, dispatchNestwise, drainNestwise, dispatchWindowOpen, dispatchAllowed, nestwiseEnvironment } from '../worker/nestwise-delivery.mjs';
+import { deliverNestwise, dispatchNestwise, drainNestwise, dispatchWindowOpen, dispatchAllowed, dispatchState, nestwiseEnvironment } from '../worker/nestwise-delivery.mjs';
 const config = { enabled: true, endpoint: 'https://receiver.test/v1/crm/events', connection: 'crm-test', keyId: 'key-test', secret: 'ab'.repeat(32) };
 const id = '88000000-0000-4000-8000-000000000001';
 const body = JSON.stringify({ source_event_id: id });
@@ -78,6 +78,17 @@ test('production fails closed before touching the database for incomplete or uns
  env.NESTWISE_DISPATCH_EXPIRES_AT=new Date(end).toISOString();
  assert.equal(dispatchAllowed(env,start),true);assert.equal(dispatchAllowed(env,end-1),true);
  assert.equal(dispatchAllowed(env,start-1),false);assert.equal(dispatchAllowed(env,end),false);
+});
+
+test('reports why a release cannot send without weakening the delivery gate',()=>{
+ const env=productionEnv();
+ const start=Date.parse(env.NESTWISE_DISPATCH_NOT_BEFORE),end=Date.parse(env.NESTWISE_DISPATCH_EXPIRES_AT);
+ assert.equal(dispatchState(env,start-1),'not_started');
+ assert.equal(dispatchState(env,start),'enabled');
+ assert.equal(dispatchState(env,end),'expired');
+ assert.equal(dispatchState({...env,NESTWISE_DISPATCH_EXPIRES_AT:'bad'},start),'invalid_window');
+ assert.equal(dispatchState({...env,NESTWISE_RECEIVER:undefined},start),'misconfigured');
+ assert.equal(dispatchState({...env,NESTWISE_DISPATCH_ENABLED:'false'},start),'disabled');
 });
 
 test('production uses only the binding and persists the matching durable acknowledgement',async()=>{

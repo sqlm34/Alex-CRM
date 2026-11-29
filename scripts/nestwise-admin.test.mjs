@@ -17,7 +17,7 @@ test('manual batch is owner-only, bounded and cannot accept delivery overrides',
  assert.equal((await nestwiseAdmin(request('dispatch',{endpoint:'https://other.test'}),sql,owner,env)).status,400);
  assert.equal((await nestwiseAdmin(new Request('https://crm.test/api/nestwise/dispatch?force=true',{method:'POST'}),sql,owner,env)).status,400);
  assert.equal(calls.length,0);
- assert.deepEqual(await nestwiseAdmin(req(),sql,owner,env),{status:200,body:{pending:0}});
+ assert.deepEqual(await nestwiseAdmin(req(),sql,owner,env),{status:200,body:{pending:0,dispatch_state:'enabled'}});
  assert.equal(calls.length,3);
  assert.equal((await nestwiseAdmin(new Request('https://crm.test/api/nestwise/dispatch',{method:'POST',body:''}),sql,owner,env)).status,200);
 });

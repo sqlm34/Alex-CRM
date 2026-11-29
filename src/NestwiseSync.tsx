@@ -3,11 +3,21 @@ import {nestwiseRequest} from './api'
 
 type Event={id:string;revision:number;status:'pending'|'leased'|'acked'|'dlq';attempts:number;receiver_status:string|null}
 type Order={job_id:string;review_reason:string|null;events:Event[]}
-type Status={capture_enabled:boolean;pending:number;failed:number;review:number;orders:Order[]}
+const deliveryStates={
+  enabled:'Delivery window open. This does not prove every change has arrived.',
+  disabled:'Delivery paused. New CRM changes can be captured without reaching Nestwise.',
+  misconfigured:'Delivery not configured correctly.',
+  invalid_window:'Delivery paused: the authorization window is invalid.',
+  not_started:'Delivery paused: the authorization window has not started.',
+  expired:'Delivery paused: the authorization window has expired.',
+} as const
+type Status={dispatch_state?:keyof typeof deliveryStates;capture_enabled:boolean;unprocessed?:number;pending:number;failed:number;review:number;orders:Order[]}
 function parseStatus(value:unknown):Status{
   if(!value||typeof value!=='object')throw Error('Invalid status')
   const s=value as Status
   if(typeof s.capture_enabled!=='boolean'||![s.pending,s.failed,s.review].every(n=>Number.isSafeInteger(n)&&n>=0)||!Array.isArray(s.orders)||s.orders.length>50)throw Error('Invalid status')
+  if(s.unprocessed!==undefined&&(!Number.isSafeInteger(s.unprocessed)||s.unprocessed<0))throw Error('Invalid capture backlog')
+  if(s.dispatch_state!==undefined&&!Object.hasOwn(deliveryStates,s.dispatch_state))throw Error('Invalid delivery state')
   for(const order of s.orders){
     if(typeof order.job_id!=='string'||!/^[A-Za-z0-9_.:-]{1,128}$/.test(order.job_id)||order.review_reason!==null&&typeof order.review_reason!=='string'||!Array.isArray(order.events)||order.events.length>10)throw Error('Invalid order')
     for(const event of order.events)if(typeof event.id!=='string'||!/^[0-9a-f-]{36}$/i.test(event.id)||!['pending','leased','acked','dlq'].includes(event.status)||!Number.isSafeInteger(event.revision)||event.revision<1||!Number.isSafeInteger(event.attempts)||event.attempts<0)throw Error('Invalid event')
@@ -28,7 +38,7 @@ export function NestwiseSync({token}:{token:string}){
     const controller=new AbortController();let active=true
     void nestwiseRequest(token,'sync'+(request.after?'?after='+encodeURIComponent(request.after):''),undefined,controller.signal)
       .then(value=>{if(active)setResult({request,data:parseStatus(value),error:''})})
-      .catch(()=>{if(active)setResult({request,data:null,error:'Could not load synchronization. Check that the staging integration is configured.'})})
+      .catch(()=>{if(active)setResult({request,data:null,error:'Could not load synchronization. The delivery state could not be verified.'})})
     return()=>{active=false;controller.abort()}
   },[token,request])
   const loading=!!request&&result?.request!==request,data=loading?null:result?.data
@@ -50,7 +60,9 @@ export function NestwiseSync({token}:{token:string}){
     {loading&&<p role="status">Loading…</p>}
     {!loading&&result?.error&&<p role="alert">{result.error}</p>}
     {data&&<>
-      <p>Capture: {data.capture_enabled?'enabled':'disabled'} · Pending: {data.pending} · Failed: {data.failed} · Orders requiring review: {data.review}</p>
+      <p role={data.dispatch_state==='enabled'?'status':'alert'}>{data.dispatch_state?deliveryStates[data.dispatch_state]:'Delivery state unknown.'}</p>
+      {(!data.capture_enabled||data.dispatch_state!=='enabled'||data.unprocessed!==0||data.pending>0||data.failed>0||data.review>0)&&<p role="alert">Nestwise totals may be incomplete. Check pending events and source corrections before closing the month.</p>}
+      <p>Capture: {data.capture_enabled?'enabled':'disabled'} · Captured, not processed: {data.unprocessed??'unknown'} · Pending delivery: {data.pending} · Failed: {data.failed} · Orders requiring review: {data.review}</p>
       {data.orders.map(order=><article className="owner-user-row" key={order.job_id}>
         <div className="owner-user-meta"><strong>Order {order.job_id}</strong>
           {order.review_reason&&<span>Financial review required ({order.review_reason}). Automatic delivery is paused for this order.</span>}

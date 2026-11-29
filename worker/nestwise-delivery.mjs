@@ -94,14 +94,24 @@ export function productionDispatchConfigured(env) {
     && typeof env.NESTWISE_RECEIVER?.fetch === 'function';
 }
 
-export function dispatchAllowed(env, now = Date.now()) {
-  if (env.NESTWISE_DISPATCH_ENABLED !== 'true') return false;
-  if (env.NESTWISE_ENVIRONMENT === 'staging') return dispatchWindowOpen(env, now);
-  if (!productionDispatchConfigured(env)) return false;
+// Same fail-closed gate, with a safe explanation for the authenticated owner.
+export function dispatchState(env, now = Date.now()) {
+  if (env.NESTWISE_DISPATCH_ENABLED !== 'true') return 'disabled';
+  const staging = env.NESTWISE_ENVIRONMENT === 'staging';
+  if ((!staging && !productionDispatchConfigured(env)) ||
+      !env.NESTWISE_ENDPOINT || !env.NESTWISE_CONNECTION || !env.NESTWISE_KEY_ID ||
+      !env.NESTWISE_SIGNING_SECRET) return 'misconfigured';
   const start = Date.parse(env.NESTWISE_DISPATCH_NOT_BEFORE ?? '');
   const end = Date.parse(env.NESTWISE_DISPATCH_EXPIRES_AT ?? '');
-  return Number.isFinite(now) && Number.isFinite(start) && Number.isFinite(end)
-    && end > start && end - start <= 30 * 86400000 && now >= start && now < end;
+  const max = (staging ? 1 : 30*24) * 3600000;
+  if (!Number.isFinite(now) || !Number.isFinite(start) || !Number.isFinite(end) ||
+      end <= start || end-start > max) return 'invalid_window';
+  if (now < start) return 'not_started';
+  if (now >= end) return 'expired';
+  return 'enabled';
+}
+export function dispatchAllowed(env, now = Date.now()) {
+  return dispatchState(env,now)==='enabled';
 }
 
 export async function dispatchNestwise(sql, env, fetcher = runtimeFetch, onProgress = () => {}) {
