@@ -86,6 +86,10 @@ export async function mcpRoute(request: Request, env: McpEnv, backendSource: Mcp
     const publicBackend = typeof backendSource === 'function' ? backendSource(null) : backendSource
     if (!await publicBackend.limit(await digest(`ip:${ip}`))) throw new McpError('rate_limited', 429)
     const principal = await authenticate(request, env)
+    // The published production endpoint must never select the reviewer database,
+    // even for read-only tools. Review identities remain isolated on staging.
+    if (principal?.review && canonical.origin === 'https://alex-crm-api.alexeasyrepair.workers.dev')
+      throw new McpError('production_account_required', 403)
     const backend = typeof backendSource === 'function' ? backendSource(principal) : backendSource
     if (principal && !await backend.limit(principal.id)) throw new McpError('rate_limited', 429)
     if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')) throw new McpError('json_required', 415)

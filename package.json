@@ -16,7 +16,7 @@
     "worker:nestwise-staging:dry-run": "node scripts/nestwise-staging-preflight.mjs && wrangler deploy --config wrangler.nestwise-staging.json --dry-run",
     "lint": "eslint .",
     "test": "node --test scripts/*.test.mjs scripts/*.test.cjs",
-    "test:mcp": "tsx --test scripts/mcp.test.ts",
+    "test:mcp": "tsx --test scripts/mcp.test.ts scripts/mcp-review.test.ts",
     "test:mcp-ui": "tsx --test scripts/mcp-confirmation-ui.test.ts",
     "typecheck:mcp": "tsc -p tsconfig.mcp.json",
     "google-actions:generate-feeds": "node scripts/google-actions-feeds.mjs",
