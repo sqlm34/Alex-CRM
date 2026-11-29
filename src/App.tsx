@@ -359,10 +359,10 @@ const offlinePaymentMethods: Array<{ value: OfflinePaymentMethod; label: string;
 const starterJobs: Job[] = [
   {
     id: 'J-1042',
-    customer: 'Maria Johnson',
-    phone: '317-555-0148',
+    customer: 'Demo Customer 2',
+    phone: '',
     email: '',
-    address: '350 Massachusetts Ave, Indianapolis, IN',
+    address: '',
     appliance: 'Samsung refrigerator',
     issue: 'Not cooling, freezer works sometimes',
     details: 'Samsung refrigerator',
@@ -374,16 +374,16 @@ const starterJobs: Job[] = [
     paid: false,
     financeItems: defaultFinanceItems(189),
     payments: [],
-    lat: 39.7716,
-    lng: -86.1539,
+    lat: 0,
+    lng: 0,
     detailsLoaded: true,
   },
   {
     id: 'J-1043',
-    customer: 'David Smith',
-    phone: '317-555-0199',
+    customer: 'Demo Customer 3',
+    phone: '',
     email: '',
-    address: '110 W Washington St, Indianapolis, IN',
+    address: '',
     appliance: 'LG washer',
     issue: 'Drain pump noise and leak',
     details: 'LG washer',
@@ -395,16 +395,16 @@ const starterJobs: Job[] = [
     paid: false,
     financeItems: defaultFinanceItems(245),
     payments: [],
-    lat: 39.7672,
-    lng: -86.1606,
+    lat: 0,
+    lng: 0,
     detailsLoaded: true,
   },
   {
     id: 'J-1044',
-    customer: 'Angela Brown',
-    phone: '317-555-0120',
+    customer: 'Demo Customer 4',
+    phone: '',
     email: '',
-    address: '401 E Michigan St, Indianapolis, IN',
+    address: '',
     appliance: 'Whirlpool dryer',
     issue: 'No heat, drum turns',
     details: 'Whirlpool dryer',
@@ -416,8 +416,8 @@ const starterJobs: Job[] = [
     paid: false,
     financeItems: defaultFinanceItems(0),
     payments: [],
-    lat: 39.7739,
-    lng: -86.1499,
+    lat: 0,
+    lng: 0,
     detailsLoaded: true,
   },
 ]
@@ -441,6 +441,13 @@ const emptyAuthForm: AuthFormState = {
   phone: '',
 }
 
+type JobHistoryFilter = 'all' | 'complete' | 'canceled'
+
+const jobHistoryFilters = [
+  { status: 'complete', label: 'Done' },
+  { status: 'canceled', label: 'Cancelled' },
+] as const
+
 function App() {
   const [creatingJob, setCreatingJob] = useState(false)
   const [jobDrafts, setJobDrafts] = useState<Job[]>([])
@@ -453,6 +460,7 @@ function App() {
   const [jobs, setJobs, jobsLoadState] = useStoredJobs(authToken)
   const [activeId, setActiveId] = useState(jobs[0]?.id ?? '')
   const [page, setPage] = useState<Page>('schedule')
+  const [jobHistoryFilter, setJobHistoryFilter] = useState<JobHistoryFilter>('all')
   const [receptionistCallId, setReceptionistCallId] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const [quickActionsOpen, setQuickActionsOpen] = useState(false)
@@ -2229,6 +2237,8 @@ function App() {
           {page === 'inventory' && auth?.user.role === 'owner' ? <InventoryPage token={authToken || ''}/> : page === 'receptionist' && auth?.user.role === 'owner' ? <ReceptionistPage token={authToken || ''} callId={receptionistCallId} onDetailClosed={onCallDetailClosed} onOpenJob={id => void openReceptionistRecord(id, 'job')} onOpenCustomer={id => void openReceptionistRecord(id, 'clientEdit')} /> : page === 'statistics' && auth?.user.role === 'owner' ? <StatisticsPage token={authToken} view={statisticsView} onViewChange={setStatisticsView} orderNumbers={orderNumbers} onOpenJob={id => openReceptionistRecord(id, 'job', 'statistics')} /> : page === 'dashboard' ? (
           <JobHistoryList
             jobs={jobHistory}
+            statusFilter={jobHistoryFilter}
+            onChangeStatusFilter={setJobHistoryFilter}
             loading={jobsLoadState.loading}
             error={jobsLoadState.error}
             totalJobs={jobs.length}
@@ -6248,6 +6258,8 @@ function JobPaymentReminder({job}:{job:Job}) {
 
 function JobHistoryList({
   jobs,
+  statusFilter,
+  onChangeStatusFilter,
   loading,
   error,
   totalJobs,
@@ -6256,6 +6268,8 @@ function JobHistoryList({
   onOpenJob,
 }: {
   jobs: Job[]
+  statusFilter: JobHistoryFilter
+  onChangeStatusFilter: (status: JobHistoryFilter) => void
   loading: boolean
   error: string
   totalJobs: number
@@ -6263,63 +6277,88 @@ function JobHistoryList({
   orderNumbers: Map<string, string>
   onOpenJob: (id: string) => void
 }) {
-  if (!jobs.length) {
+  const visibleJobs = statusFilter === 'all' ? jobs : jobs.filter((job) => job.status === statusFilter)
+  const filters = (
+    <div className="job-history-status-filters" role="group" aria-label="Filter jobs by status">
+      {jobHistoryFilters.map(({ status, label }) => (
+        <button
+          key={status}
+          type="button"
+          className={`schedule-status-badge ${status}`}
+          aria-pressed={statusFilter === status}
+          onClick={() => onChangeStatusFilter(statusFilter === status ? 'all' : status)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+
+  if (!visibleJobs.length) {
     const title = loading
       ? 'Loading jobs...'
       : error
         ? 'Unable to load jobs'
-        : totalJobs > 0
-          ? 'No completed or canceled jobs'
-          : 'No jobs yet'
+        : statusFilter === 'complete'
+          ? 'No completed jobs'
+          : statusFilter === 'canceled'
+            ? 'No cancelled jobs'
+            : totalJobs > 0 ? 'No completed or canceled jobs' : 'No jobs yet'
     const detail = error || (totalJobs > 0 && !filteredJobs ? 'Try another search.' : '')
 
     return (
-      <section className="schedule-timeline empty-schedule" aria-label="Job history">
-        <div className={`empty-state ${error ? 'error-state' : ''}`}>
-          <strong>{title}</strong>
-          {detail ? <span>{detail}</span> : null}
-        </div>
-      </section>
+      <>
+        {filters}
+        <section className="schedule-timeline empty-schedule" aria-label="Job history">
+          <div className={`empty-state ${error ? 'error-state' : ''}`}>
+            <strong>{title}</strong>
+            {detail ? <span>{detail}</span> : null}
+          </div>
+        </section>
+      </>
     )
   }
 
   return (
-    <section className="schedule-timeline job-history-list" aria-label="Job history">
-      <div className="schedule-job-stack">
-        {jobs.map((job) => (
-          <article data-history-job-id={job.id} className={`schedule-card history-card${job.bookingSource === 'website' ? ' website-order' : ''}`} key={job.id}>
-            <span className={`schedule-card-bar ${job.status}`} />
-            <button className="schedule-card-open" type="button" onClick={() => onOpenJob(job.id)}>
-              <span className="schedule-card-body">
-                <span className="schedule-card-meta">
-                  <span className="order-label">ORDER# {orderNumbers.get(job.id) || formatOrderNumber(1)}</span>
-                  <span className="schedule-card-separator" />
-                  <span>{formatDisplayDate(job.date)}</span>
-                  <span className="schedule-card-separator" />
-                  <span>{statusLabels[job.status]}</span>
+    <>
+      {filters}
+      <section className="schedule-timeline job-history-list" aria-label="Job history">
+        <div className="schedule-job-stack">
+          {visibleJobs.map((job) => (
+            <article data-history-job-id={job.id} className={`schedule-card history-card${job.bookingSource === 'website' ? ' website-order' : ''}`} key={job.id}>
+              <span className={`schedule-card-bar ${job.status}`} />
+              <button className="schedule-card-open" type="button" onClick={() => onOpenJob(job.id)}>
+                <span className="schedule-card-body">
+                  <span className="schedule-card-meta">
+                    <span className="order-label">ORDER# {orderNumbers.get(job.id) || formatOrderNumber(1)}</span>
+                    <span className="schedule-card-separator" />
+                    <span>{formatDisplayDate(job.date)}</span>
+                    <span className="schedule-card-separator" />
+                    <span>{statusLabels[job.status]}</span>
+                  </span>
+                  <span className="booking-source-badge">{jobSourceLabel(job)}</span>
+                  <strong>
+                    {formatBookingWindow(job.window)}
+                    <span> ({job.appliance})</span>
+                  </strong>
+                  <span className="schedule-card-customer">{job.customer}</span>
+                  <span className="schedule-card-address">
+                    <MapPin size={18} />
+                    {job.address}
+                  </span>
+                  <span className="schedule-card-footer">
+                    <span className={`schedule-status-badge ${job.status}`}>{statusLabels[job.status]}</span>
+                    <JobPaymentReminder job={job}/>
+                    <span className="schedule-technician"><span>Technician:</span><span>{scheduleTechnicianLabel(job)}</span></span>
+                  </span>
                 </span>
-                <span className="booking-source-badge">{jobSourceLabel(job)}</span>
-                <strong>
-                  {formatBookingWindow(job.window)}
-                  <span> ({job.appliance})</span>
-                </strong>
-                <span className="schedule-card-customer">{job.customer}</span>
-                <span className="schedule-card-address">
-                  <MapPin size={18} />
-                  {job.address}
-                </span>
-                <span className="schedule-card-footer">
-                  <span className={`schedule-status-badge ${job.status}`}>{statusLabels[job.status]}</span>
-                  <JobPaymentReminder job={job}/>
-                  <span className="schedule-technician"><span>Technician:</span><span>{scheduleTechnicianLabel(job)}</span></span>
-                </span>
-              </span>
-              <span className="schedule-avatar">{technicianInitials(job)}</span>
-            </button>
-          </article>
-        ))}
-      </div>
-    </section>
+                <span className="schedule-avatar">{technicianInitials(job)}</span>
+              </button>
+            </article>
+          ))}
+        </div>
+      </section>
+    </>
   )
 }
 

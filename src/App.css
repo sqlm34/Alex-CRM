@@ -5077,3 +5077,29 @@ html.pull-refresh-enabled { overscroll-behavior-y: none; }
 .job-payment-reminder { display:inline-flex; padding:5px 9px; border-radius:8px; background:#fff0d6; color:#733f00; border:1px solid #d69a3a; font-size:12px; font-weight:700; line-height:1.35; }
 .job-payment-reminder.missing { background:#ffebe9; color:#8c2222; border-color:#d97575; }
 .job-history-list .schedule-card-footer { flex-wrap:wrap; gap:8px; }
+
+.job-history-status-filters {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  padding: 0 0 12px;
+}
+
+.job-history-status-filters .schedule-status-badge {
+  align-items: center;
+  border: 1px solid transparent;
+  cursor: pointer;
+  justify-content: center;
+  min-height: 38px;
+  min-width: 68px;
+}
+
+.job-history-status-filters .schedule-status-badge[aria-pressed="true"] {
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.job-history-status-filters .schedule-status-badge:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
