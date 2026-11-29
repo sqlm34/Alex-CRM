@@ -36,6 +36,18 @@ test('confirmation login uses configured SMS connection and PKCE without accepti
       assert.equal(fallback.get('code_challenge'), query.get('code_challenge'))
       await page.goto(`https://mcp.example/mcp/confirm?error=login_required&state=${query.get('state')}`)
       await page.getByRole('alert').filter({ hasText: 'Sign-in was not completed' }).waitFor()
+      if (connection === 'sms') {
+        await page.getByRole('button', { name: 'Try again' }).click()
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+        await page.waitForURL('https://issuer.example/authorize?**')
+        const silent = new URL(page.url()).searchParams
+        await page.goto(`https://mcp.example/mcp/confirm?error=access_denied&state=${silent.get('state')}`)
+        await page.waitForURL('https://issuer.example/authorize?**')
+        const phoneLogin = new URL(page.url()).searchParams
+        assert.equal(phoneLogin.get('connection'), 'sms')
+        assert.equal(phoneLogin.get('prompt'), 'login')
+        assert.equal(phoneLogin.get('code_challenge'), silent.get('code_challenge'))
+      }
       await page.close()
     }
   } finally { await browser.close() }
