@@ -1,5 +1,5 @@
 import {previewHistory} from './nestwise-history.mjs';
-import {dispatchNestwise,dispatchAllowed} from './nestwise-delivery.mjs';
+import {dispatchNestwise,dispatchAllowed,dispatchState} from './nestwise-delivery.mjs';
 export async function nestwiseAdmin(request, sql, user, env={}) {
   if (user?.role !== 'owner' || typeof user.id !== 'string') return {status:403,body:{error:'Owner access is required'}};
   const url=new URL(request.url),uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -18,7 +18,7 @@ export async function nestwiseAdmin(request, sql, user, env={}) {
         return {status:409,body:{error:'Delivery is not configured'}};
       await dispatchNestwise(sql,env);
       const rows=await sql.query('select nestwise_integration.sync_status($1) as result',[null]);
-      return {status:200,body:rows[0].result};
+      return {status:200,body:{...rows[0].result,dispatch_state:dispatchState(env)}};
     }
     if(request.method==='GET'&&url.pathname==='/api/nestwise/source-review'){
       const job=url.searchParams.get('job');
@@ -31,7 +31,8 @@ export async function nestwiseAdmin(request, sql, user, env={}) {
       if([...url.searchParams.keys()].some(k=>k!=='after')||url.searchParams.getAll('after').length>1||before!==null&&!/^[A-Za-z0-9_.:-]{1,128}$/.test(before))return {status:400,body:{error:'Invalid cursor'}};
       if(url.pathname==='/api/nestwise/history-preview')return {status:200,body:await previewHistory(sql,before)};
       const rows=await sql.query('select nestwise_integration.sync_status($1) as result',[before]);
-      return {status:200,body:rows[0].result};
+      const result=rows[0].result;
+      return {status:200,body:{...result,dispatch_state:dispatchState(env)}};
     }
     if(request.method==='POST'&&['/api/nestwise/retry','/api/nestwise/source-review','/api/nestwise/source-correction','/api/nestwise/customer-refund','/api/nestwise/lifecycle-review'].includes(url.pathname)&&!url.search){
       const refund=url.pathname.endsWith('/customer-refund');
