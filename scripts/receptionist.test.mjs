@@ -1118,3 +1118,21 @@ test('real PostgreSQL: atomic booking, retries, conflicts, time off, rollback an
     await pool.end()
   }
 })
+
+test('phone tomorrow requests check the calendar before intake without changing web or test prompts', () => {
+  const config = load('worker/receptionist/retell-config.ts')
+  const rule = config.retellPhoneTomorrowAvailabilityPrompt
+  const phone = config.retellRecordingProductionPrompt()
+  assert.equal(phone.split(rule).length, 2)
+  assert.ok(!config.retellProductionPrompt.includes(rule))
+  assert.ok(!config.retellTestPrompt.includes(rule))
+  assert.match(phone, /Same-day refrigerator triage/)
+  assert.match(phone, /This call is being recorded/)
+  assert.match(rule, /immediately call checkAvailability for tomorrow\..*do not ask for the appliance, brand, problem, age, ZIP/i)
+  assert.match(rule, /fully booked tomorrow.*next opening/)
+  assert.match(rule, /chronological order.*first date with a real returned window.*first calendar error/)
+  assert.match(rule, /Only if the caller accepts.*remaining intake.*brand and age/)
+  assert.match(rule, /explicit confirmation before createBooking/)
+  const calendar = config.retellProductionTools('https://alex-crm-api.alexeasyrepair.workers.dev').find(t => t.name === 'checkAvailability')
+  assert.deepEqual(Object.keys(calendar.parameters.properties), ['date'])
+})
