@@ -131,3 +131,26 @@ test('validated card payment and actual fee release while Scheduled; pending and
 });
 
 
+
+test('a purely administrative cancellation before the first verified receipt does not void it or duplicate it',async()=>{
+ const db=await fixture(true);try{
+  await db.exec(await readFile(new URL('../migrations/2026-11-29_nestwise_unpaid_cancellation.sql',import.meta.url),'utf8'));
+  await db.exec(`insert into jobs(id) values('future-payment'),('still-canceled'),('previous-payment');
+   update nestwise_integration.configuration set capture_enabled=true,done_or_parts_enabled=true;
+   insert into offline_payments(id,job_id,amount_cents,payment_date,status,method) values('88000000-0000-4000-8000-000000000080','previous-payment',100,'2026-11-10','succeeded','cash');
+   update jobs set status='canceled' where id in ('future-payment','still-canceled','previous-payment');
+   insert into offline_payments(id,job_id,amount_cents,payment_date,status,method) values('88000000-0000-4000-8000-000000000081','future-payment',53500,'2026-11-18','succeeded','zelle');
+   update jobs set payments='[{"id":"88000000-0000-4000-8000-000000000081","source":"offline","status":"succeeded","amount":"535.00"}]',paid=true where id='future-payment';
+   update jobs set status='scheduled' where id='future-payment';
+   update jobs set status='complete' where id='future-payment';`);
+  await drain(db);await drain(db);
+  const events=(await db.query("select job_id,body::jsonb body from nestwise_integration.outbox order by job_id,order_revision")).rows;
+  assert.deepEqual(events.filter(x=>x.job_id==='future-payment').map(x=>x.body.type),['job.payment_recorded','job.financials_finalized']);
+  assert.equal(events.find(x=>x.job_id==='future-payment').body.amount_cents,53500);
+  assert.ok(!events.some(x=>x.body.type==='job.voided'));
+  const state=(await db.query('select job_id,review_reason from nestwise_integration.order_streams order by job_id')).rows;
+  assert.equal(state.find(x=>x.job_id==='future-payment').review_reason,null);
+  for(const id of ['still-canceled','previous-payment'])assert.equal(state.find(x=>x.job_id===id).review_reason,'order_lifecycle_requires_review');
+  assert.equal((await db.query("select count(*)::int n from nestwise_integration.policy_resolutions where resolution='unpaid_cancel_no_event'")).rows[0].n,2);
+ }finally{await db.close();}
+});
