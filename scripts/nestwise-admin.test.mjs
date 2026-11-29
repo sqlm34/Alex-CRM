@@ -81,3 +81,20 @@ test('customer refund binds authenticated owner, exact command, date and evidenc
  for(const message of ['invalid_customer_refund','unsupported_customer_refund','refund_command_conflict'])
   assert.equal((await nestwiseAdmin(request('customer-refund',body),{async query(){throw Error(message)}},owner)).status,409);
 });
+
+test('erroneous check reversal uses the server actor and never accepts amount, date or refund override',async()=>{
+ const calls=[],sql={async query(text,args){calls.push({text,args});return [{result:id}];}};
+ const env={NESTWISE_PAYMENT_ENTRY_REVERSAL_ENABLED:'true'};
+ const body={command_id:id,change_id:id,evidence:'Synthetic original check was never received; entered in error'};
+ assert.equal((await nestwiseAdmin(request('payment-entry-reversal',body),sql,{...owner,role:'technician'})).status,403);
+ for(const bad of [{...body,amount_cents:43500},{...body,paid_on:'2026-11-23'},{...body,actor:'spoofed'},{...body,refund:true},{...body,evidence:'short'}])
+  assert.equal((await nestwiseAdmin(request('payment-entry-reversal',bad),sql,owner)).status,400);
+ assert.equal(calls.length,0);
+ assert.equal((await nestwiseAdmin(request('payment-entry-reversal',body),sql,owner)).status,409);
+ assert.equal(calls.length,0);
+ assert.deepEqual(await nestwiseAdmin(request('payment-entry-reversal',body),sql,owner,env),{status:200,body:{id}});
+ assert.match(calls[0].text,/confirm_payment_entry_reversal/);
+ assert.deepEqual(calls[0].args,[id,id,owner.id,body.evidence]);
+ for(const message of ['invalid_payment_entry_reversal','unsupported_payment_entry_reversal','entry_reversal_command_conflict'])
+  assert.equal((await nestwiseAdmin(request('payment-entry-reversal',body),{async query(){throw Error(message)}},owner,env)).status,409);
+});
