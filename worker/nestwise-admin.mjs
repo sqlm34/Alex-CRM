@@ -34,11 +34,12 @@ export async function nestwiseAdmin(request, sql, user, env={}) {
       const result=rows[0].result;
       return {status:200,body:{...result,dispatch_state:dispatchState(env)}};
     }
-    if(request.method==='POST'&&['/api/nestwise/retry','/api/nestwise/source-review','/api/nestwise/source-correction','/api/nestwise/customer-refund','/api/nestwise/lifecycle-review'].includes(url.pathname)&&!url.search){
+    if(request.method==='POST'&&['/api/nestwise/retry','/api/nestwise/source-review','/api/nestwise/source-correction','/api/nestwise/customer-refund','/api/nestwise/lifecycle-review','/api/nestwise/payment-entry-reversal'].includes(url.pathname)&&!url.search){
       const refund=url.pathname.endsWith('/customer-refund');
       const lifecycle=url.pathname.endsWith('/lifecycle-review');
+      const reversal=url.pathname.endsWith('/payment-entry-reversal');
       const correction=url.pathname.endsWith('/source-correction');
-      const review=url.pathname.endsWith('/source-review')||correction||lifecycle||refund;
+      const review=url.pathname.endsWith('/source-review')||correction||lifecycle||refund||reversal;
       if(request.headers.get('content-type')?.split(';')[0]!=='application/json')return {status:415,body:{error:'JSON required'}};
       const reader=request.body?.getReader();if(!reader)return {status:400,body:{error:'Invalid retry'}};
       const chunks=[];let size=0;
@@ -47,6 +48,14 @@ export async function nestwiseAdmin(request, sql, user, env={}) {
       let input;
       try{const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{return {status:400,body:{error:'Invalid retry'}};}
       if(review){
+        if(reversal){
+          if(!input||Array.isArray(input)||Object.keys(input).sort().join(',')!=='change_id,command_id,evidence'
+            ||!uuid.test(input.change_id??'')||!uuid.test(input.command_id??'')
+            ||typeof input.evidence!=='string'||input.evidence.trim().length<10||input.evidence.length>1000||/[\u0000-\u001f\u007f]/.test(input.evidence))return {status:400,body:{error:'Invalid payment entry reversal'}};
+          if(env.NESTWISE_PAYMENT_ENTRY_REVERSAL_ENABLED!=='true')return {status:409,body:{error:'Payment entry reversal is not enabled'}};
+          const rows=await sql.query('select nestwise_integration.confirm_payment_entry_reversal($1,$2,$3,$4) as result',[input.command_id,input.change_id,user.id,input.evidence]);
+          return {status:200,body:{id:rows[0].result}};
+        }
         if(lifecycle){
           if(!input||Array.isArray(input)||Object.keys(input).sort().join(',')!=='action,change_id,command_id,evidence'
             ||!uuid.test(input.change_id??'')||!uuid.test(input.command_id??'')||!['finalize','reopen','void'].includes(input.action)
@@ -71,7 +80,7 @@ export async function nestwiseAdmin(request, sql, user, env={}) {
   }catch(error){
     if(error?.message==='inventory_usage_is_not_cash_purchase')
       return {status:409,body:{error:'Stock usage is not a new payment. Link the original purchase in Nestwise; do not record a second cash expense.'}};
-    const conflict=['retry_conflict','review_required','unknown_event','review_conflict','invalid_source_review','unsupported_source_review','invalid_customer_refund','unsupported_customer_refund','refund_command_conflict'].includes(error?.message);
+    const conflict=['retry_conflict','review_required','unknown_event','review_conflict','invalid_source_review','unsupported_source_review','invalid_customer_refund','unsupported_customer_refund','refund_command_conflict','invalid_payment_entry_reversal','unsupported_payment_entry_reversal','entry_reversal_command_conflict'].includes(error?.message);
     return {status:conflict?409:503,body:{error:conflict?'Event requires review or is not eligible for retry':'Sync status temporarily unavailable'}};
   }
 }
