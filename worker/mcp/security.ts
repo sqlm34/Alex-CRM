@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 
 export type McpEnv = {
+  MCP_CONNECT_CONFIG?: string
   MCP_CONFIG?: string
   MCP_ENABLED?: string
   MCP_WRITES_ENABLED?: string
