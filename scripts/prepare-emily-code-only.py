@@ -22,8 +22,12 @@ def patches(source):
         ("(select count(*)::int from receptionist_callbacks where status='pending') as pending_callbacks",
          "(select count(*)::int from receptionist_callbacks where status='pending' and kind<>'abandoned') as pending_callbacks"),
     ]
-    for old, new in replacements:
-        assert source.count(old) == 1, 'Unexpected live code; stop for review'
+    for index, (old, new) in enumerate(replacements):
+        if '\r\n' in source:
+            old, new = old.replace('\n', '\r\n'), new.replace('\n', '\r\n')
+        assert source.count(old) == 1, ('Unexpected live code; stop for review', index,
+            source.count(old), source.count(new), len(source),
+            source[max(0,source.rfind('stage = "signature"')-150):source.rfind('stage = "signature"')+25])
         source = source.replace(old, new)
     return source
 
