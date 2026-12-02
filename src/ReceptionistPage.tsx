@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { ArrowLeft, Bell, Check, ChevronDown, Headset, MapPin, RefreshCw, Save, Trash2 } from 'lucide-react'
-import { callDate, callTimeZone, groupCallsByDate } from '../shared/receptionist-calendar'
+import { callDate, callTimeZone, groupCallsByDate, isPendingCallback } from '../shared/receptionist-calendar'
 import { callLocationMap, type CallLocation, type summarizeCallLocations } from '../shared/receptionist-location'
 import { onPushSync } from './notifications'
 import { configuredApiUrl } from './api'
@@ -213,7 +213,7 @@ export function ReceptionistPage({ token, callId = '', onDetailClosed, onOpenJob
     finally { setDeleting(false) }
   }
   const isCallTab = tab === 'Calls' || tab === 'Callbacks' || tab === 'Abandoned calls'
-  const callGroups = groupCallsByDate((tab === 'Abandoned calls' ? abandoned : calls.filter(call => tab !== 'Callbacks' || call.callback_status === 'pending')).filter(call => !dateFilter || callDate(call.started_at) === dateFilter))
+  const callGroups = groupCallsByDate((tab === 'Abandoned calls' ? abandoned : calls.filter(call => tab !== 'Callbacks' || isPendingCallback(call))).filter(call => !dateFilter || callDate(call.started_at) === dateFilter))
   if (!dateFilter && !callGroups.some(group => group.date === callDate())) callGroups.unshift({ date: callDate(), calls: [] })
   const dayLabel = (date: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))
   return <section className="receptionist-page" aria-label="AI Receptionist">
@@ -302,7 +302,7 @@ export function ReceptionistPage({ token, callId = '', onDetailClosed, onOpenJob
           </div>
           {(callbackPhone || selected.caller_phone) && <a href={`tel:${callbackPhone || selected.caller_phone}`}>{callbackPhone || selected.caller_phone}</a>}
           {error && <p role="alert">{error}</p>}
-          {selected.callback_status === 'pending' && <button type="button" disabled={busy} onClick={() => void resolve(selected)}><Check size={18} /> Resolve callback</button>}
+          {selected.callback_status === 'pending' && <button type="button" disabled={busy} onClick={() => void resolve(selected)}><Check size={18} /> {selected.callback_kind === 'abandoned' ? 'Resolve follow-up' : 'Resolve callback'}</button>}
           <footer className="receptionist-delete-footer"><button type="button" className="receptionist-delete-button" disabled={deleting || busy} onClick={() => void removeConversation(selected)}><Trash2 size={20} aria-hidden="true" />{deleting ? 'Deleting...' : 'Delete conversation'}</button></footer>
         </section>
       </dialog>}</div>}
