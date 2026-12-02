@@ -25,6 +25,7 @@ import type { SupplierSecrets } from './parts/supplierAuth'
 import { ensureReceiptTables, restoreReceipt } from './receiptStorage'
 import { readStatistics, readOrdersWithoutReceipts, readStatisticsOrders } from './statisticsStorage'
 import { validateReceipt } from '../shared/receipts'
+import { manualPartExpense } from '../shared/manualPartExpense'
 import { parseServiceWindows, serviceWindowsOverlap } from '../shared/serviceWindows'
 import { googleActionsConfig, type GoogleActionsEnv } from './googleActionsConfig'
 import { allowGoogleCapture, readGoogleCaptureBody, captureGoogleAttribution, safelyProcessGoogleConversions } from './googleActions'
@@ -1275,7 +1276,7 @@ export default {
         return json(result.value, request, env, result.status)
       }
 
-      const receiptsMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/receipts(?:\/([^/]+)\/(confirm|void|discard|restore))?$/)
+      const receiptsMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/receipts(?:\/([^/]+)\/(confirm|void|discard|restore)|\/(manual))?$/)
       if (receiptsMatch && ['GET', 'POST'].includes(request.method)) {
         const sql = getSql(env)
         const user = await requireAuth(request, sql)
@@ -1283,8 +1284,8 @@ export default {
         const job = await requireJobAccess(sql, user, decodeURIComponent(receiptsMatch[1]))
         await ensureJobAttachmentsTable(sql)
         await ensureReceiptTables(sql)
-        const fields = 'id, attachment_id, status, data, created_at, confirmed_at, history, inventory_usage_id'
-        if (request.method === 'GET' && !receiptsMatch[2]) {
+        const fields = "id, attachment_id, status, data, created_at, confirmed_at, history, inventory_usage_id, (content_hash like 'manual:%') as is_manual"
+        if (request.method === 'GET' && !receiptsMatch[2] && !receiptsMatch[4]) {
           const receipts = await sql.query(`select ${fields} from parts_receipts where job_id = $1 and deleted_at is null order by created_at desc`, [job.id])
           return json({ receipts, aiEnabled: Boolean(env.OPENAI_API_KEY) }, request, env)
         }
@@ -1294,10 +1295,34 @@ export default {
         let payload: Record<string, unknown>
         try { payload = JSON.parse(raw) } catch { throw new ApiHttpError('Invalid receipt request', 400) }
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new ApiHttpError('Invalid receipt request', 400)
+        if (receiptsMatch[4]) {
+          const id = typeof payload.requestId === 'string' ? payload.requestId : ''
+          if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id)) throw new ApiHttpError('Invalid part request ID', 400)
+          let data
+          try { data = manualPartExpense(payload) } catch (error) { throw new ApiHttpError((error as Error).message, 400) }
+          if (payload.attachmentId !== undefined && (typeof payload.attachmentId !== 'string' || payload.attachmentId.length > 128)) throw new ApiHttpError('Invalid part photo', 400)
+          const attachmentId = String(payload.attachmentId || '')
+          const values = [id, job.id, attachmentId, JSON.stringify(data), user.id]
+          const existing = async () => (await sql.query(`select ${fields} from parts_receipts
+            where id=$1 and job_id=$2 and attachment_id=$3 and data=$4::jsonb and created_by=$5
+              and content_hash='manual:' || $1 and status='confirmed' and deleted_at is null`, values))[0]
+          const previous = await existing()
+          if (previous) return json({ receipt: previous }, request, env)
+          if (attachmentId) {
+            const attachment = await requireAttachmentAccess(sql, user, attachmentId)
+            requireAttachmentBelongsToJob(attachment, job.id)
+            if (attachment.upload_status !== 'ready' || attachment.deleted_at || attachment.kind !== 'image') throw new ApiHttpError('Part photo is not ready', 409)
+          }
+          const [created] = await sql.query(`select ${fields} from public.crm_add_manual_part_cost($1,$2,$3,$4::jsonb,$5)`, values)
+          const receipt = created || await existing()
+          if (!receipt) throw new ApiHttpError('This request was already used. Reload costs to check the saved expense.', 409)
+          return json({ receipt }, request, env, created ? 201 : 200)
+        }
         if (receiptsMatch[2]) {
           const id = decodeURIComponent(receiptsMatch[2])
-          const [inventoryReceipt] = await sql.query('select inventory_usage_id from parts_receipts where id=$1 and job_id=$2',[id,job.id])
+          const [inventoryReceipt] = await sql.query("select inventory_usage_id, (content_hash like 'manual:%') as is_manual from parts_receipts where id=$1 and job_id=$2",[id,job.id])
           if (inventoryReceipt?.inventory_usage_id) throw new ApiHttpError('Manage this expense through the inventory usage entry.',409)
+          if (inventoryReceipt?.is_manual && ['restore', 'confirm', 'discard'].includes(receiptsMatch[3])) throw new ApiHttpError('Manual part expenses can only be voided.', 409)
           if (receiptsMatch[3] === 'restore') {
             const receipt = await restoreReceipt(sql, job.id, id, user.id)
             if (!receipt) throw new ApiHttpError('Only voided receipts can be returned to review', 409)
