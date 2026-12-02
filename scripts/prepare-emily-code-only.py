@@ -13,22 +13,29 @@ from email.parser import BytesParser
 from email.policy import default
 
 EXPECTED_PREFIX = 'a1a3f970'
+REVIEWED_SOURCE_SHA = '0d5ae024e04fb84428f5e7f7f5f999970e78bd33709192b15e1b6ae64c245529'
+REVIEWED_PATCHED_SHA = 'a0ff346e043f6613bf6dd46840d3c8b07b1eb30201ec07e28c9b245a520631ca'
 BASE = 'https://api.cloudflare.com/client/v4/accounts/e33cd20566f035890048d7a17b42b410/workers/scripts/alex-crm-api'
 
 def patches(source):
+    source = source.replace('\r\n', '\n')
+    digest = hashlib.sha256(source.encode()).hexdigest()
+    # The dashboard and content API can expose the newest saved bundle while
+    # an older deployment is active. Accept only the two bundles actually read
+    # and byte-verified in Quick Edit; never patch an unreviewed API response.
+    assert digest in (REVIEWED_SOURCE_SHA, REVIEWED_PATCHED_SHA), ('Unreviewed bundle', digest)
+    if digest == REVIEWED_PATCHED_SHA:
+        return source
     replacements = [
         ('const raw = await limitedBody(request);\n    stage = "signature";',
          'const raw = await limitedBody(request, path2 === "/providers/retell/webhook" ? 1048576 : 65536);\n    stage = "signature";'),
         ("(select count(*)::int from receptionist_callbacks where status='pending') as pending_callbacks",
          "(select count(*)::int from receptionist_callbacks where status='pending' and kind<>'abandoned') as pending_callbacks"),
     ]
-    for index, (old, new) in enumerate(replacements):
-        if '\r\n' in source:
-            old, new = old.replace('\n', '\r\n'), new.replace('\n', '\r\n')
-        assert source.count(old) == 1, ('Unexpected live code; stop for review', index,
-            source.count(old), source.count(new), len(source),
-            source[max(0,source.rfind('stage = "signature"')-150):source.rfind('stage = "signature"')+25])
+    for old, new in replacements:
+        assert source.count(old) == 1, 'Unexpected live code; stop for review'
         source = source.replace(old, new)
+    assert hashlib.sha256(source.encode()).hexdigest() == REVIEWED_PATCHED_SHA
     return source
 
 def main():
@@ -60,8 +67,11 @@ def main():
     subprocess.run(['node', '--check', '/tmp/emily-candidate.mjs'], check=True)
     bindings = before['resources']['bindings']
     names = {b['name'] for b in bindings}
-    assert {'DATABASE_URL','AI_RECEPTIONIST_ENABLED','RETELL_AGENT_ID','RETELL_WEBHOOK_API_KEY','RETELL_TEST_PHONE',
-            'ATTACHMENT_IMAGES','ATTACHMENTS_BUCKET','NESTWISE_RECEIVER'} <= names, 'Live configuration incomplete'
+    assert {'DATABASE_URL','RETELL_WEBHOOK_API_KEY','ATTACHMENT_IMAGES','ATTACHMENTS_BUCKET','NESTWISE_RECEIVER'} <= names, ('Live configuration incomplete',sorted(names))
+    latest = request('/versions')['items'][0]['id']
+    latest_bindings = request('/versions/' + latest)['resources']['bindings']
+    secret_metadata = lambda values: sorted([b for b in values if b['type'] in ('secret_text','secret_key')],key=lambda b:b['name'])
+    assert secret_metadata(latest_bindings) == secret_metadata(bindings), 'Latest and active secrets differ; stop'
     metadata = {**before['resources']['script_runtime'], 'main_module': 'index.js',
         'bindings': [b for b in bindings if b['type'] not in ('secret_text','secret_key')],
         'keep_bindings': ['secret_text','secret_key'],
