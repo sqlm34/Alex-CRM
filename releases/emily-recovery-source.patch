@@ -1,0 +1,39 @@
+diff --git a/worker/index.ts b/worker/index.ts
+index 21d3989..e650fb6 100644
+--- a/worker/index.ts
++++ b/worker/index.ts
+@@ -12,6 +12,7 @@ import { safelyDispatchNestwise, dispatchAllowed, productionDispatchConfigured,
+ import { nestwiseAdmin } from './nestwise-admin.mjs'
+ import { nestwiseLabels } from './nestwise-labels.mjs'
+ import { receptionistRoute, type ReceptionistEnv } from './receptionist/routes'
++import { reconcileRetellCalls } from './receptionist/reconciliation'
+ import { createPhoneBooking, verifyBookingAddress } from './receptionist/booking'
+ import { processReceptionistPush, processReceptionistCallbackPush, processReceptionistCallPush, callStartedPushMessage, callEndedPushMessage, checkReceptionistPush, callbackPushMessage } from './receptionist/notifications'
+ import { listJobDrafts, saveJobDraft, removeJobDraft } from './jobDrafts'
+@@ -378,6 +379,7 @@ let bookingTablesReady = false
+ export default {
+   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+     env = nestwiseEnvironment(env)
++    ctx.waitUntil(reconcileRetellCalls(getSql(env), env).catch(() => console.error('Receptionist recovery unavailable')))
+     if (env.MCP_ENABLED === 'true') {
+       const sql = getSql(env)
+       ctx.waitUntil(sql.transaction([
+diff --git a/worker/receptionist/routes.ts b/worker/receptionist/routes.ts
+index 7c15bbd..88f4648 100644
+--- a/worker/receptionist/routes.ts
++++ b/worker/receptionist/routes.ts
+@@ -1,5 +1,6 @@
+ import type { NeonQueryFunction } from '@neondatabase/serverless'
+ import { closingContext } from './conversation'
++import { reconciliationHealth } from './reconciliation'
+ import { inboundPhoneBlock, phoneBlockManagement } from './phone-blocks'
+ import { validCallDate } from '../../shared/receptionist-calendar'
+ import { deleteConversation } from './delete-conversation'
+@@ -68,6 +69,7 @@ export async function receptionistRoute(request: Request, env: ReceptionistEnv,
+         return response({ schemaReady: Boolean(schema.ready), environmentEnabled: env.AI_RECEPTIONIST_ENABLED === 'true',
+           retellConfigured: Boolean(env.RETELL_WEBHOOK_API_KEY && env.RETELL_AGENT_ID && env.RETELL_TEST_PHONE),
+           bookingEnabled: Boolean(active && bookingEnabled(env)), smsEnabled: false, recordingsEnabled: false, providerRecordingVerified: false, mode: liveModeAllowed(env) ? 'production' : 'test_only',
++          recovery: schema.ready ? await reconciliationHealth(sql) : null,
+           lastSignedCallAt: connection?.last_signed_call_at ?? null,
+           liveVerification: connection?.last_signed_call_at ? 'Signed call received; full booking test still required' : 'No signed calls received' })
+       }
