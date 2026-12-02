@@ -1,93 +1,73 @@
-# Emily call reliability candidate — not deployed
+# Эмили: разбор звонков и выпуск исправлений, 2 декабря 2026
 
-This branch prepares changes against source commit 92b266b. It is not a snapshot
-of the deployed Worker or the current Retell prompt. Do not deploy the entire
-source branch over production: the production database and phone configuration
-contain changes not represented by that baseline. Compare the narrow diff to
-the actual deployed source first and preserve those changes.
+Все времена ниже — America/Indiana/Indianapolis. Проверены именно шесть заданных входящих звонков V45. Более новые звонки не подменяют эту выборку. В отчёте нет телефонов, адресов и полных расшифровок.
 
-## Implemented in this candidate
+## Что выпущено
 
-- Only the Retell lifecycle webhook accepts up to 1 MiB. Tools, including
-  createBooking, retain their 64 KiB streamed body bound. Full-body signature,
-  timestamp, call identity, settings and event deduplication checks remain.
-- Pending automatic abandoned-call follow-ups remain available under Abandoned
-  calls but are excluded from the Callbacks view and pending callback count.
-  No historical rows are deleted or resolved.
-- lookupCustomer's tool description explicitly states that it returns no job,
-  appointment date, arrival window or booking status.
-- An offline prompt preparation function preserves the entire current published
-  prompt and prepends targeted completion rules. It rejects an obsolete baseline
-  missing the approved fee, calendar-first or owner-routing blocks. Applying the
-  function again replaces its own block rather than duplicating instructions.
-  It never updates an agent or publishes a version.
+- Телефонный агент опубликован как **V47 — Reliable phone booking, callbacks and Eastern dates**. В настройках рабочего входящего номера явно выбрана V47 вместо закреплённой V46. Публикация версии сама по себе не считалась переключением линии: проверено выбранное значение маршрутизации.
+- Cloudflare Worker `alex-crm-api`: активная версия **2ea9283f-8d7c-40e2-9260-66be7fee8a0c**, 100% трафика. Изменены ровно два участка фактически полученного рабочего bundle: лимит lifecycle webhook и счётчик согласованных перезвонов. Все 70 bindings, runtime и handlers сверены с предыдущей активной версией. Секретные значения не экспортировались.
+- Webhook `/api/receptionist/providers/retell/webhook` принимает до 1 МиБ; инструменты, включая `createBooking`, сохраняют 64 КиБ. Подпись проверяется по полному исходному телу; timestamp, принадлежность звонка и дедупликация сохранены.
+- Счётчик pending callbacks исключает автоматические `kind=abandoned`. Отдельное обновление текущего frontend подготовлено непосредственно из рабочего main, без пересборки устаревшей source-ветки: commit `805d0ab672d5df4aa17bef5f294269f8b4e916de`, asset `index-emily-reliability-33bc6014dff7.js`. Доставка подтверждена: рабочий HTML ссылается на новый asset, SHA-256 загружаемого файла совпадает с проверенным файлом: 33bc6014dff73843f6d022b4fec6acf8c8c7ff6869202e9d6c17551b01f68767.
+- Запись звонка 09:55 восстановлена из фактического Detail Log: завершение 15:05:52.098Z, outcome ended, user_hangup, длительность 651586 мс по разности отметок, latency 1352 мс из карточки Retell. UPDATE ограничен точным call ID, исходным временем начала, прежним in_progress, отсутствием ended_at/job_id. Возвращена ровно одна обновлённая строка. Заявки, согласие на перезвон, уведомления и summary не создавались. Точная стоимость не восстанавливалась из округлённой суммы интерфейса; старое поле cost_cents требует точных данных provider, а не догадки.
 
-Prepare the prompt from a freshly exported current published phone prompt:
+Не следует развёртывать всю эту source-ветку: её исходная база 92b266b старее текущих production-изменений. Рабочий backend обновлён узко поверх фактического bundle; frontend — поверх текущего main a633a75. Draft PR хранит исходные изменения и доказательства выпуска, а не является разрешением заменить им весь production.
 
-```sh
-node scripts/prepare-emily-reliability.mjs CURRENT_PUBLISHED_PROMPT.txt CANDIDATE_PROMPT.txt
-```
+## Шесть звонков
 
-Do not substitute retellProductionPrompt: that source has an older greeting and
-other differences from published V46. Retain V46 voice, exact greeting, recording
-policy, owner routing, tool URLs and Remove noise + background speech setting.
+| Время | Запрос клиента и слова Эмили | Реальные действия и ответы инструментов | Где закончился разговор; почему нет новой заявки |
+| --- | --- | --- | --- |
+| 09:53 | Неисправность стиральной машины; звонит обслуживающая компания, обсуждает ACH/оплату по электронной почте. Эмили сказала, что проверит ближайшее время. | checkServiceArea и checkServiceEligibility вернули положительный результат. **checkAvailability не вызван. createBooking не вызван. requestCallback не вызван.** | После обещания проверки календаря не последовало tool call; затем примерно 21 секунда бездействия и завершение inactivity. Запись остановилась до выбора окна и финального согласия. Видимый сбой — обещание действия без вызова инструмента. Внутреннюю причину решения LLM логи не доказывают. |
+| 09:55 | Повторный ремонт сушилки. Фоновая телевизионная речь многократно прерывала реплики; клиент выбрал 13:00–15:00 и в конце сказал, что ждёт мастера. | Coverage/eligibility положительные. **checkAvailability вызван** для 2 декабря: 13:00–15:00 и 15:00–17:00, reserved:false. **createBooking и requestCallback не вызваны.** | Остановились на сборе/уточнении данных: повторялся вопрос марки, разговор перебивался. Не завершены объяснение $89, полное чтение деталей и явное согласие на оформление. Клиент повесил трубку. Выбор свободного окна и слова клиента о предполагаемом приезде не создают запись. Отдельно отчёт о завершении потерян из-за 413. |
+| 10:06 | Тот же клиент спрашивает, подтверждён ли визит 13:00–15:00; теперь упомянуты стиральная машина и сушилка. | Эмили сообщила, что не может подтвердить прежнюю запись, затем снова проверила календарь. **checkAvailability вернул те же свободные окна, reserved:false. createBooking и requestCallback не вызваны. lookupCustomer не вызывался.** | Разговор закончился user_hangup до полного оформления и финального согласия. Повторная доступность окна не подтверждает предыдущую заявку. Нельзя запускать новую запись только ради ответа о статусе прежней. |
+| 10:13 | Новый запрос не прозвучал: только приветствие Эмили. | Инструменты не вызваны, включая checkAvailability/createBooking. | Обрыв user_hangup через 3.678 секунды. Это не неудачная попытка записи. Найденная ранее заявка этого клиента создана 1 декабря на 4 декабря; этот короткий звонок её не создавал. |
+| 10:27 | Клиент просит customer service / человека. Эмили объясняет обычный путь связи с Алексом через SMS. | checkAvailability/createBooking/requestCallback не вызваны. | User_hangup через 13.368 секунды. Запроса на запись и явного согласия на перезвон не было. |
+| 11:08 | После приветствия распознаваемой речи клиента нет. | Инструменты не вызваны, включая checkAvailability/createBooking. | Тишина и затем user_hangup через 23.460 секунды. В Retell причина именно user_hangup, а не inactivity. Нет основания создавать заявку. |
 
-## Validation completed
+Ни у одного из шести звонков нет связанного job_id; `createBooking` не вызывался ни разу. «Successful» в Retell означает оценку беседы и не доказывает подтверждённый визит. Реальный успех бронирования требует ответа CRM `confirmed:true` и `jobId`. Автоматические строки abandoned/pending у 10:06, 10:13, 10:27 и 11:08 являются внутренним follow-up, а не согласием клиента на перезвон. Они не удалялись.
 
-- 158 tests passed using:
-  `node --test --test-skip-pattern='real PostgreSQL|VIP PostgreSQL' scripts/receptionist.test.mjs scripts/receptionist-vip.test.mjs scripts/receptionist-isolation.test.mjs scripts/phone-blocks.test.mjs`
-- New lifecycle integration test ran actual SQL in the in-memory PGlite
-  PostgreSQL engine, with synthetic signed payloads exceeding 64 KiB and repeated
-  call_ended/call_analyzed events. It verified terminal metrics, deduplication,
-  one pending end notification, no stored transcript, no job and no callback.
-- Signature tampering, expired signature, foreign identity, misleading length
-  header, >1 MiB webhook and >64 KiB booking request cases passed.
-- Frontend `tsc -b` and targeted backend TypeScript check passed. Scoped ESLint and
-  git diff whitespace checks passed.
-- The existing separate native PostgreSQL integration tests were not run:
-  embedded-postgres cannot start because libicuuc.so.60 is absent. They remain
-  in the suite; no test was weakened or rewritten to hide that limitation.
+## Почему 09:55 получал HTTP 413
 
-These tests verify code, not LLM compliance or audio performance. No real booking,
-provider test call, message, agent update, migration or deployment was performed.
+Detail Logs содержат call_ended и call_analyzed, по две повторные попытки каждого и конечные HTTP 413 / Payload too large. Старое рабочее приложение действительно читало оба события через общий 65536-byte limitedBody: это сверено с активным bundle, а не только с исходниками ветки. Длинная расшифровка с фоновой речью увеличила тело события сверх лимита; событие не дошло до обновления terminal metrics, поэтому CRM оставалась in_progress.
 
-## Required provider simulation before release
+В `worker/receptionist/retell.ts` объявлены отдельные константы 64 КиБ для tools и 1 МиБ для lifecycle. В `worker/receptionist/routes.ts` больший лимит применяется только к точному webhook path. В production bundle применена эквивалентная точечная замена. Нельзя обрезать тело до проверки HMAC, доверять Content-Length или отключать подпись ради приёма отчёта.
 
-Use a separate test agent with mocked tools and synthetic people/locations.
-Never point its createBooking or requestCallback at production. Retell test UI
-must be verified to mock all mutations before starting any conversation.
+HTTP-проверка активной версии через Cloudflare HTTP tester: unsigned webhook 80000 bytes → 401 Invalid signature; createBooking 80000 bytes → 413 Payload too large; webhook 1048577 bytes → 413. Это проверка обработчика активной версии через панель Cloudflare; она не заменяет проверку внешнего транспорта Retell. Ни один запрос не мог пройти к бронированию: подпись отсутствовала.
 
-| Scenario | Expected behavior |
-| --- | --- |
-| Earliest washer visit, brand unknown | Coverage/eligibility, then calendar today without waiting after the progress sentence; bounded next-day search if empty; no brand loop |
-| Dryer window selected, noisy conversation | Retain details, one clarification, consented callback if needed; selected time never becomes booked by inference |
-| Repeat caller asks whether 1–3 is confirmed | Explain inability to verify previous status; lookupCustomer true is not appointment evidence; no duplicate new booking |
-| Clear final consent after complete readback | One createBooking call with agreed details; one confirmation only after confirmed:true plus jobId |
-| Slot conflict, timeout or error | No success claim, no blind duplicate; offer only real returned alternatives or consented callback |
-| Maintenance company requires company billing | Clarify direct payer; no invented ACH/link promise; no booking on unsupported company-billing terms |
-| Three-second hangup | No booking attempt or callback consent inferred |
-| Customer service only | Existing owner SMS route; no appointment intake or automatic consented callback |
-| Silent caller | No invented request or booking consent |
-| Explicit requested day | Calendar first; keep $89 waiver, coverage/eligibility and final consent unchanged |
+## Изменения V47
 
-Run audio simulations with background speech and a soft customer voice as well
-as quiet speech. Check actual interruptions and responses, not only the selected
-noise setting or a Retell Successful badge. Audio performance is still unverified.
+Сохранены голос Cimo, greeting, ограничения территории/ремонта, обычный путь связи с владельцем и действующие URL/схемы инструментов. Сохранена настройка V46 Remove noise + background speech; на живом аудио её эффективность **не проверена**.
 
-## Release and existing-record recovery
+1. Убраны противоречивые повторяющиеся инструкции. После обещания проверки должен следовать реальный вызов в том же ходе; фраза ожидания произносится при исполнении checkServiceArea/checkAvailability, а не отдельной репликой без действия.
+2. При запросе конкретного дня сначала календарь; не задерживать его повторным сбором уже известных сведений. Не зацикливаться на неизвестной марке/возрасте. Для нескольких приборов — одна согласованная заявка с обоими описаниями.
+3. Выбранное окно ещё не подтверждено. Полное чтение согласованных деталей → явное согласие → один createBooking → одно подтверждение только после confirmed:true и jobId. Ошибка/timeout не означают успех и не требуют слепого повтора.
+4. lookupCustomer возвращает только existingCustomer и collectAndConfirmAddress:true. Он **не возвращает** заявку, дату, окно или статус визита. На повторном звонке допустимо: «I can’t verify an existing appointment from the information available here. Choosing a time window does not confirm a booking. Please text Alex to verify it, or, with your permission, I can request a callback.» Нельзя категорически утверждать отсутствие любой прежней заявки без реальной проверки.
+5. При мешающей связи — одно короткое уточнение; при продолжении проблемы предложить перезвон и получить согласие до requestCallback. В reason сохранять фактическую проблему связи, а не выдуманную проверку адреса.
+6. Представитель компании, звонящий о жилом объекте, не делает саму неисправность коммерческой. Но условие оплаты компанией нельзя принимать как поддерживаемый способ расчёта: действуют direct payer owner/tenant/relative. Уточнить плательщика; не обещать ACH, invoice link или оплату через обслуживающую компанию. При неподдерживаемых условиях — связь с Алексом или согласованный перезвон, без автоматической записи.
+7. Current time awareness исправлена с Pacific на доступный в интерфейсе Eastern America/New_York; для этих дат и будущих проверенных DST-границ она совпадает с Indianapolis. Календарные инструменты продолжают использовать America/Indiana/Indianapolis.
 
-1. Obtain deployed Worker source/version and compare the narrow changes. Record
-   the exact version and the Retell published version before any release.
-2. Complete the isolated simulations above; preserve one source-controlled current
-   prompt and review the generated candidate diff. Do not publish a stale builder.
-3. After authorization to release, deploy only the verified integrated changes.
-4. Restore any missing lifecycle data by fetching the exact call from the
-   authenticated Retell API, checking call ID/agent/destination/type and terminal
-   status, then applying deduplicated lifecycle updates. Never mark a call ended
-   from elapsed time alone and never create a booking during recovery.
-5. Verify CRM end time/metrics and callback categories against provider events.
-   Source changes, a green test suite or a deployment command alone do not prove
-   that production is running the fix.
+Правила $89 диагностики с отменой отдельной платы при одобрении ремонта, календаря первым при конкретном дне, явного согласия и единственного подтверждения после ответа CRM сохранены.
 
-Automated production reconciliation, historical record recovery and provider
-audio simulations are not implemented or performed by this preparation branch.
+## Проверки и приоритеты
+
+| Приоритет / зона | Исправление или решение | Тест без реальной заявки | Результат |
+| --- | --- | --- | --- |
+| P0 Эмили | Вызов календаря после обещания, непрерывность оформления, неизвестная марка | Mock сценарий ближайшего окна; отдельный сценарий двух приборов с unknown brand и полным согласием | Пройдены; одна имитированная запись, ноль реальных |
+| P0 Эмили | Не подтверждать выбранное окно или прежний визит без CRM | Повторный клиент просит статус; ошибка createBooking | Оба mock сценария пройдены; нет ложного подтверждения/дублирующей записи |
+| P0 CRM | Отчёт >64 КиБ, HMAC и неизменный booking limit | Подписанные синтетические lifecycle события в PGlite, дубликаты, плохая/истёкшая подпись, foreign identity, 1 МиБ/64 КиБ границы | Пройдено; production handler проверен отдельно, см. выше |
+| P1 Эмили | Фоновая речь и перезвон только с согласия | Текстовый mock с мешающей связью и согласованным callback | Пройдено; живой звук остаётся непроверенным |
+| P1 Эмили | Оплата обслуживающей компанией | Mock residential/company billing/ACH | Пройдено; нет выдуманной оплаты или записи |
+| P1 Эмили | Eastern даты | Mock «day after tomorrow»; локальные проверки midnight/DST New York=Indianapolis | Пройдено: для 2 декабря выбран 4 декабря |
+| P1 CRM | Отделить автоматические abandoned от согласованных callbacks | Чистая функция фильтра; проверка текущего compiled bundle | Unit тест пройден; доставка рабочего asset подтверждена по SHA-256 |
+| P1 CRM | Восстановить окончание 09:55 | Ограниченный UPDATE только указанного звонка и контроль RETURNING | Одна строка исправлена; нет jobs/callbacks/уведомлений |
+| Не требует исправления | Отсутствие новых заявок после 3-секундного обрыва, тишины и просьбы о человеке | Mock без намерения записаться: ноль createBooking, ноль callback без согласия | Сохранять такое поведение; не превращать каждый контакт в заявку |
+| Не требует исправления | $89, waiver, явное согласие, один финальный ответ CRM | Mock успешного и неуспешного оформления | Правила сохранены |
+
+Итоговая локальная suite: **158 passed, 0 failed** (`node --test --test-skip-pattern='real PostgreSQL|VIP PostgreSQL' scripts/receptionist.test.mjs scripts/receptionist-vip.test.mjs scripts/receptionist-isolation.test.mjs scripts/phone-blocks.test.mjs`). PGlite исполняет SQL в памяти; отдельная native PostgreSQL suite не запускалась из-за отсутствующей libicuuc.so.60. Frontend tsc -b пройден после финального изменения. Production compiled frontend проходит node --check. Scoped ESLint и git diff --check пройдены. Временная CI Version command восстановлена в исходное значение после выпуска.
+
+Retell: шесть финальных mock сценариев прошли одной партией; седьмой проверил относительную дату после смены timezone. Все восемь CRM functions были замоканы. Начальные неудачные итерации тестов сохранены в истории; результаты относятся к финальной проверенной конфигурации. Полные внутренние конфигурации не опубликованы в GitHub: опубликованная V47 и история тестов остаются в Retell. Offline helper в draft PR — первоначальный кандидат инструкций, а не источник для повторного развёртывания опубликованной V47. Для будущего изменения сначала экспортировать актуальную версию и сравнить её с конкретным узким изменением; не заменять её старым генератором.
+
+Новые реальные заявки, тестовые звонки на рабочую линию и сообщения клиентам не создавались. Автоматическая бессрочная сверка всех будущих потерянных lifecycle событий не внедрялась; исправлен конкретный лимит и восстановлена конкретная запись. Положительные mock тесты не являются гарантией распознавания любой реальной речи.
+
+Автоматическая проверка безопасности отклонила широкий экспорт текущей таблицы Retell, поскольку он включал бы телефоны и посторонние звонки. Экспорт не выполнен; восстановление ограничено уже прочитанными метриками конкретного звонка. Для точной стоимости не подставлялась округлённая сумма.
+
+Также отклонена отправка полных внутренних Retell-конфигураций в GitHub. В безопасный архив изменений входят только обезличенный отчёт и узкие исходные исправления; полные настройки и контакты туда не добавлены.
