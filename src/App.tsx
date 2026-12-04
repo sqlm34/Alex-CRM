@@ -584,6 +584,8 @@ function App() {
     if (pageRef.current === 'receptionist' && Date.now() < callDetailBackUntilRef.current) return true
     const callDetailBack = document.querySelector<HTMLButtonElement>('dialog.receptionist-detail-screen[open] [data-receptionist-detail-back]')
     if (callDetailBack) { callDetailBackUntilRef.current = Date.now() + 1200; callDetailBack.click(); return true }
+    const inventoryPhotoClose=document.querySelector<HTMLButtonElement>('dialog.inventory-photo-viewer[open] [data-inventory-photo-close]')
+    if(inventoryPhotoClose){inventoryPhotoClose.click();return true}
     const inventoryClose=document.querySelector<HTMLButtonElement>('dialog.inventory-dialog[open] header button[aria-label]')
     if(inventoryClose){if(!inventoryClose.disabled)inventoryClose.click();return true}
     if (quickActionsRef.current) {
@@ -682,7 +684,7 @@ function App() {
 
     let backButtonListener: { remove: () => Promise<void> } | undefined
     void CapacitorApp.addListener('backButton', ({ canGoBack }) => {
-      if (!canGoBack) handleAppBack()
+      if (document.querySelector('dialog.inventory-photo-viewer[open]') || !canGoBack) handleAppBack()
     }).then((listener) => {
       backButtonListener = listener
     })
