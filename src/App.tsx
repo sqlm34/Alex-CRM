@@ -1471,7 +1471,7 @@ function App() {
     }
   }
 
-  const voidPayment = async (id: string, paymentId: string, reason: string) => {
+  const voidPayment = async (id: string, paymentId: string, reason: string, disposition?: 'entry_error' | 'returned') => {
     if (!authToken) {
       showToast({
         type: 'error',
@@ -1483,7 +1483,7 @@ function App() {
 
     setPaymentBusyId(id)
     try {
-      const savedRow = await voidOfflinePayment(id, paymentId, { reason }, authToken)
+      const savedRow = await voidOfflinePayment(id, paymentId, { reason, disposition }, authToken)
       const savedJob = rowToJob(savedRow, { detailsLoaded: true })
       setJobs((current) => current.map((currentJob) => (currentJob.id === id ? savedJob : currentJob)))
       showToast({
@@ -3893,7 +3893,7 @@ function JobDetails({
   onStatusChange: (id: string, status: JobStatus) => void
   onCollectTapToPay: (id: string, amount: number) => void
   onRegisterOfflinePayment: (id: string, payment: OfflinePaymentInput) => Promise<boolean>
-  onVoidOfflinePayment: (id: string, paymentId: string, reason: string) => Promise<boolean>
+  onVoidOfflinePayment: (id: string, paymentId: string, reason: string, disposition?: 'entry_error' | 'returned') => Promise<boolean>
   onEnableBluetooth: () => void
   onFinanceItemsChange: (id: string, financeItems: FinanceItem[]) => Promise<boolean>
   onCreateInvoice: (id: string) => void
@@ -3944,6 +3944,7 @@ function JobDetails({
   const [paymentIdempotencyKey, setPaymentIdempotencyKey] = useState(createPaymentIdempotencyKey)
   const [voidPaymentDraft, setVoidPaymentDraft] = useState<PaymentEntry | null>(null)
   const [voidReason, setVoidReason] = useState('')
+  const [voidDisposition, setVoidDisposition] = useState<'' | 'entry_error' | 'returned' | 'review'>('')
   const [financeSections, setFinanceSections] = useState({
     items: true,
     payments: false,
@@ -4058,7 +4059,7 @@ function JobDetails({
 
   const closeVoidPaymentDialog = useCallback(() => {
     setVoidPaymentDraft(null)
-    setVoidReason('')
+    setVoidReason(''); setVoidDisposition('')
   }, [])
 
   useEffect(() => {
@@ -4279,8 +4280,8 @@ function JobDetails({
     event.preventDefault()
     if (!voidPaymentDraft || paymentBusy) return
     const reason = voidReason.trim()
-    if (!reason) return
-    const voided = await onVoidOfflinePayment(activeJob.id, voidPaymentDraft.id, reason)
+    if (!reason || !voidDisposition) return
+    const voided = await onVoidOfflinePayment(activeJob.id, voidPaymentDraft.id, reason, voidDisposition === 'review' ? undefined : voidDisposition)
     if (voided) closeVoidPaymentDialog()
   }
 
@@ -4930,7 +4931,7 @@ function JobDetails({
                       {isOwner && payment.source === 'offline' && payment.status !== 'voided' ? (
                         <button className="mini-action danger" type="button" onClick={() => {
                           setVoidPaymentDraft(payment)
-                          setVoidReason('')
+                          setVoidReason(''); setVoidDisposition('')
                         }} disabled={paymentBusy}>
                           Void
                         </button>
@@ -5289,9 +5290,18 @@ function JobDetails({
             </div>
             <p className="attachment-dialog-copy">Voided offline payments stay in the audit trail and no longer count as paid.</p>
             <label>
+              What happened?
+              <select required value={voidDisposition} onChange={event => setVoidDisposition(event.target.value as typeof voidDisposition)}>
+                <option value="">Choose what happened</option>
+                <option value="entry_error">Entry error: no money was received or returned for this entry</option>
+                <option value="returned">I actually returned money to the customer</option>
+                <option value="review">Other or unsure: review before syncing</option>
+              </select>
+            </label>
+            {voidDisposition === 'entry_error' && <p className="attachment-dialog-copy">For eligible check or Zelle entries, Nestwise will reverse the old entry without recording a refund. Bank-matched entries still require review.</p>}
+            <label>
               Reason
               <textarea
-                autoFocus
                 value={voidReason}
                 onChange={(event) => setVoidReason(event.target.value)}
                 rows={3}
@@ -5300,7 +5310,7 @@ function JobDetails({
             </label>
             <div className="modal-actions">
               <button className="back-button" type="button" onClick={closeVoidPaymentDialog} disabled={paymentBusy}>Cancel</button>
-              <button className="primary-action danger" type="submit" disabled={paymentBusy || !voidReason.trim()}>
+              <button className="primary-action danger" type="submit" disabled={paymentBusy || !voidReason.trim() || !voidDisposition}>
                 {paymentBusy ? 'Voiding...' : 'Void payment'}
               </button>
             </div>

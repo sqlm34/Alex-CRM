@@ -1666,7 +1666,7 @@ export default {
 
       const voidOfflinePaymentMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/payments\/([^/]+)\/void$/)
       if (voidOfflinePaymentMatch && request.method === 'POST') {
-        const payload = (await request.json()) as { reason?: string }
+        const payload = (await request.json()) as { reason?: string; disposition?: unknown }
         const sql = getSql(env)
         await ensureAuthTables(sql, env)
         const user = await requireAuth(request, sql)
@@ -1674,7 +1674,7 @@ export default {
         const jobId = decodeURIComponent(voidOfflinePaymentMatch[1])
         const paymentId = decodeURIComponent(voidOfflinePaymentMatch[2])
         const existingJob = await requireJobAccess(sql, user, jobId)
-        const updatedJob = await voidOfflinePaymentForJob(sql, existingJob, user, paymentId, payload.reason)
+        const updatedJob = await voidOfflinePaymentForJob(sql, existingJob, user, paymentId, payload.reason, payload.disposition)
         if (dispatchAllowed(env)) ctx.waitUntil(safelyDispatchNestwise(sql, env))
         return json(normalizeJobForResponse(updatedJob, user.role === 'owner'), request, env)
       }
@@ -3588,9 +3588,13 @@ async function voidOfflinePaymentForJob(
   user: AuthUser,
   paymentId: string,
   reason: unknown,
+  disposition: unknown,
 ) {
   const voidReason = cleanNullableText(reason, 500)
   if (!voidReason) throw new ApiHttpError('Void reason is required', 400)
+  if (disposition !== undefined && disposition !== 'entry_error' && disposition !== 'returned') {
+    throw new ApiHttpError('Invalid payment correction type', 400)
+  }
 
   const [lockedJobs, rows, updatedRows, updatedJobRows] = await runSerializablePaymentTransaction(() => sql.transaction((tx) => [
     tx.query(
@@ -3612,10 +3616,11 @@ async function voidOfflinePaymentForJob(
     tx.query(
       `update offline_payments
        set status = 'voided', voided_at = now(), voided_by = $3::text, void_reason = $4::text, updated_at = now()
+       ${disposition === undefined ? '' : ", void_disposition = $5::text"}
        where job_id = $1::text and id = $2::uuid and status <> 'voided'
        returning id, job_id, amount_cents, method, status, payment_date, reference, note, received_by, created_by,
                  idempotency_key, processing_fee_cents, source, created_at, updated_at, voided_at, voided_by, void_reason`,
-      [job.id, paymentId, user.id, voidReason],
+      [job.id, paymentId, user.id, voidReason, ...(disposition === undefined ? [] : [disposition])],
     ),
     tx.query(
       `with target as (
