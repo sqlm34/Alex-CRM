@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
-import { fetchStatistics, fetchOrdersWithoutReceipts, fetchStatisticsOrders, type MissingReceiptOrder } from './api'
+import { fetchStatistics, fetchOrdersWithoutReceipts, fetchStatisticsOrders, fetchStatisticsPartPurchases, type MissingReceiptOrder, type StatisticsPartPurchase } from './api'
 import { savedSourceSeries, type MonthlyStatistics, type AcquisitionStatistics, type OrderStatusStatistics, type StatisticsView, type StatisticsOrderFilter } from './statistics'
 import './StatisticsPage.css'
 
@@ -43,6 +43,7 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
   const month = view.month || defaultMonth
   const [missing, setMissing] = useState<{ key: string; orders?: MissingReceiptOrder[]; error?: string } | null>(null)
   const [opening, setOpening] = useState('')
+  const [purchases, setPurchases] = useState<{ key: string; rows?: StatisticsPartPurchase[]; error?: string } | null>(null)
   const [orderStatuses, setOrderStatuses] = useState<OrderStatusStatistics[]>([])
   const [statusOrders, setStatusOrders] = useState<{ key: string; orders?: MissingReceiptOrder[]; error?: string } | null>(null)
   const [openError, setOpenError] = useState('')
@@ -53,6 +54,21 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
   const [revision, setRevision] = useState(0)
   const missingKey = `${month}:${revision}`
   const statusKey = `${month}:${view.orderStatus}:${revision}`
+  const openingLock = useRef(false)
+  const openOrder = (id: string) => {
+    if (openingLock.current) return
+    openingLock.current = true
+    setOpening(id); setOpenError('')
+    void onOpenJob(id).catch(e => setOpenError(e.message || 'Unable to open order')).finally(() => { openingLock.current = false; setOpening('') })
+  }
+  useEffect(() => {
+    if (!view.partsExpanded) return
+    const controller = new AbortController()
+    fetchStatisticsPartPurchases(month, token, controller.signal).then(data => {
+      if (!controller.signal.aborted) setPurchases({ key: missingKey, rows: data.purchases })
+    }).catch(e => { if (!controller.signal.aborted) setPurchases({ key: missingKey, error: e.message }) })
+    return () => controller.abort()
+  }, [month, token, missingKey, view.partsExpanded])
   useEffect(() => {
     if (!view.orderStatus) return
     const controller = new AbortController()
@@ -132,10 +148,30 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
         {totals.received !== undefined ? <><dl className="statistics-income">
           <div><dt>Payments received<small>All recorded payments, by date received; any order status</small></dt><dd>{money(totals.received)}</dd></div>
           
-          <div><dt>Paid parts purchases<small>By receipt payment date; stock usage is not paid twice</small></dt><dd>{money(totals.receivedParts ?? totals.parts)}</dd></div>
+          <div className="statistics-parts-metric"><dt><button type="button" aria-expanded={!!view.partsExpanded} aria-controls="statistics-part-purchases" onClick={() => { setOpenError(''); onViewChange({ ...view, month, partsExpanded: !view.partsExpanded }) }}>
+            Paid Parts Purchases <span aria-hidden="true">{view.partsExpanded ? '▴' : '▾'}</span>
+          </button><small>By receipt payment date; stock usage is not paid twice</small></dt><dd>{money(totals.receivedParts ?? totals.parts)}</dd></div>
           <div><dt>Recorded payment fees</dt><dd>{money(totals.receivedFees ?? 0)}</dd></div>
           <div className="statistics-net"><dt>Net Income<small>Payments received minus recorded parts and fees</small></dt><dd>{money(totals.receivedNet ?? 0)}</dd></div>
-        </dl><p className="statistics-basis">Payments and paid purchases from other months are excluded. Stock used on a job is shown in its Costs section and does not create a second cash withdrawal. Unrecorded expenses and tax remittances are not deducted.</p>{totals.undatedPayments ? <p className="statistics-warning">{totals.undatedPayments} payments have no reliable received date and are excluded from monthly income.</p> : null}{totals.withoutReceipts || view.expanded ? <>
+        </dl><div id="statistics-part-purchases" className="statistics-missing-orders" hidden={!view.partsExpanded}>
+          {view.partsExpanded && <><h3>Paid Parts Purchases · {monthLabel(month)}</h3>
+          <p className="statistics-basis">The amount counted is the amount included in this monthly total. Stock consumed on a repair is under that order’s Costs, not another purchase.</p>
+          {openError && <p role="alert">{openError}</p>}
+          {purchases?.key !== missingKey ? <p role="status">Loading paid parts purchases...</p> : purchases.error ? <p role="alert">{purchases.error} <button type="button" onClick={() => setRevision(v => v + 1)}>Retry</button></p> : <>
+            {purchases.rows?.map(receipt => <article className="statistics-part-purchase" key={receipt.id}>
+              <header><strong>{receipt.supplier || 'Supplier not recorded'}</strong><span>{receipt.date} · {money(receipt.countedCents)} counted</span></header>
+              {receipt.receiptCents != null && receipt.receiptCents !== receipt.countedCents && <p className="statistics-basis">Full receipt: {money(receipt.receiptCents)}</p>}
+              {receipt.items.length ? <ul>{receipt.items.map((item, index) => <li key={index}>
+                {item.description || 'Part'}{item.partNumber && <> · {item.partNumber}</>}{item.quantity != null && <> × {item.quantity}</>}{item.amountCents != null && <> · {money(item.amountCents)}</>}
+              </li>)}</ul> : <p className="statistics-basis">No part names were recorded on this receipt.</p>}
+              {receipt.jobId ? <button type="button" className="statistics-missing-order" disabled={!!opening} onClick={() => openOrder(receipt.jobId!)}>
+                {opening === receipt.jobId ? 'Opening...' : <>Open order #{orderNumbers.get(receipt.jobId) || receipt.jobId} →</>}
+              </button> : <p className="statistics-basis">No linked order.</p>}
+            </article>)}
+            {!purchases.rows?.length && <p>No confirmed paid parts purchases in this month.</p>}
+          </>}
+          </>}
+        </div><p className="statistics-basis">Payments and paid purchases from other months are excluded. Stock used on a job is shown in its Costs section and does not create a second cash withdrawal. Unrecorded expenses and tax remittances are not deducted.</p>{totals.undatedPayments ? <p className="statistics-warning">{totals.undatedPayments} payments have no reliable received date and are excluded from monthly income.</p> : null}{totals.withoutReceipts || view.expanded ? <>
           <button type="button" className="statistics-warning statistics-warning-button" aria-expanded={view.expanded} aria-controls="statistics-missing-receipts" onClick={() => onViewChange({ ...view, month, expanded: !view.expanded })}>
             {missing?.key === missingKey && missing.orders ? missing.orders.length : totals.withoutReceipts} orders have no confirmed parts receipts. {view.expanded ? 'Hide orders' : 'View orders'}
           </button>
