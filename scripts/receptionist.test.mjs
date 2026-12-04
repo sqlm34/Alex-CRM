@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import ts from 'typescript'
 import pg from 'pg'
+import { PGlite } from '@electric-sql/pglite'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const cache = new Map()
@@ -50,6 +51,51 @@ test('website call start push identifies Book by Voice without claiming a bookin
   const routes = readFileSync(resolve(root, 'worker/receptionist/routes.ts'), 'utf8')
   assert.match(routes, /if \(event === 'call_started' && !call.ended\)/)
   assert.match(routes, /authorizedWebCall\(payload.call, env, sql\)/)
+})
+
+test('owner call history resolves existing CRM names by full normalized phone only', async () => {
+  const db = new PGlite()
+  try {
+    await db.exec(`create table jobs(id text, phone text, customer text, customer_first_name text, customer_last_name text, address text);
+      create table receptionist_calls(id text, caller_phone text, provider_call_id text, provider text,
+        started_at timestamptz default now(), ended_at timestamptz, outcome text, summary text, job_id text,
+        cost_cents integer, latency_ms integer, duration_ms integer, disconnect_reason text, location_city text, location_zip text);
+      create table receptionist_web_sessions(provider_call_id text);
+      create table receptionist_callbacks(call_id text, customer text, reason text, status text, kind text);
+      create table receptionist_notifications(call_id text, kind text, status text);
+      insert into jobs values ('a','(317) 555-0142','Account A','Sample','Customer',null),
+        ('a2','+1 (317) 555-0142','SAMPLE CUSTOMER',null,null,null),
+        ('b','(463) 555-0142','Another Customer',null,null,null),
+        ('c','+1 463 555 0142','Separate Customer',null,null,null),
+        ('d','332-555-0142','Caller',null,null,null),
+        ('e','765.555.0142','Legacy Full Name',null,null,null);
+      insert into receptionist_calls(id,caller_phone,provider_call_id) values
+        ('known','+13175550142','phone-a'),('shared','+14635550142','phone-b'),
+        ('unknown','+12195550142','phone-c'),('partial','0142','phone-d'),
+        ('web','+13175550142','site-a'),('placeholder','+13325550142','phone-e'),('legacy','+17655550142','phone-f');
+      insert into receptionist_web_sessions values ('site-a');
+      insert into receptionist_callbacks values ('known','Caller',null,'pending','abandoned');`)
+    const { receptionistRoute } = load('worker/receptionist/routes.ts')
+    const deps = { sql: { query: async (q, params) => (await db.query(q, params)).rows }, owner: async () => 'owner' }
+    const req = path => receptionistRoute(new Request('https://example.test/api/receptionist'+path), {}, deps)
+    const { value: calls } = await req('/calls')
+    const names = Object.fromEntries(calls.map(call => [call.id, call.customer?.toLowerCase() ?? null]))
+    assert.deepEqual(names, { known:'sample customer', shared:null, unknown:null, partial:null, web:null, placeholder:null, legacy:'legacy full name' })
+    assert.equal((await req('/calls/known')).value.customer, 'Sample Customer')
+    assert.equal((await req('/abandoned')).value[0].customer.toLowerCase(), 'sample customer')
+    const { crmCallerMatch } = load('worker/receptionist/caller-identity.ts')
+    const { callStartedPushMessage, callEndedPushMessage } = load('worker/receptionist/notifications.ts')
+    const [phonePush] = (await db.query(`select c.id,c.caller_phone,crm_caller.name as customer from receptionist_calls c ${crmCallerMatch} where c.id='known'`)).rows
+    for (const makeMessage of [callStartedPushMessage, callEndedPushMessage]) {
+      const message = makeMessage('owner-device', phonePush)
+      assert.match(message.notification.body, /^sample customer · \+13175550142/i)
+      assert.equal(message.android.notification.visibility, 'PRIVATE')
+      assert.doesNotMatch(makeMessage('owner-device', { ...phonePush, channel:'web' }).notification.body, /sample customer/i)
+      assert.match(makeMessage('owner-device', { ...phonePush, customer:null }).notification.body, /^\+13175550142/)
+    }
+  } finally {
+    await db.close()
+  }
 })
 
 test('call start push is claimed once and ambiguous sends are not repeated', async () => {
@@ -835,7 +881,7 @@ test('real PostgreSQL: atomic booking, retries, conflicts, time off, rollback an
   try {
     assert.deepEqual((await query('select current_database() as db,current_user as username'))[0], { db: 'webhook_test', username: 'webhook_test' })
     await query(`create schema ${schema}`); created = true
-    await query(`create table jobs(id text primary key,customer text,phone text,email text,address text,appliance text,issue text,
+    await query(`create table jobs(id text primary key,customer text,customer_first_name text,customer_last_name text,phone text,email text,address text,appliance text,issue text,
       details text,job_text text,service_date date,service_window text,status text,invoice numeric,paid boolean,finance_items jsonb,
       payments jsonb,model_photo_attachments jsonb,lat numeric not null,lng numeric not null,created_by_user_id text,booking_source text,booking_source_detail text);
       create table booking_sessions(id text primary key,job_id text,device_hash text,ip_hash text,source text,phone text,created_at timestamptz default now(),updated_at timestamptz default now());

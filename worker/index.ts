@@ -1,3 +1,4 @@
+import { crmCallerMatch } from './receptionist/caller-identity'
 import { singleZipAddress, customerDescription } from '../shared/booking-text'
 import { neon, Pool } from '@neondatabase/serverless'
 import { mcpRoute } from './mcp/server'
@@ -5813,7 +5814,7 @@ async function sendReceptionistPush(env: Env) {
     }
   })
   await processReceptionistCallPush(sql, async (callId, phase) => {
-    const [call] = await sql.query("select c.id,c.caller_phone,c.duration_ms,c.job_id,c.ended_at,case when exists(select 1 from receptionist_web_sessions w where w.provider_call_id=c.provider_call_id) then 'web' else 'phone' end as channel from receptionist_calls c where c.id=$1", [callId])
+    const [call] = await sql.query(`select c.id,c.caller_phone,c.duration_ms,c.job_id,c.ended_at,crm_caller.name as customer,case when exists(select 1 from receptionist_web_sessions w where w.provider_call_id=c.provider_call_id) then 'web' else 'phone' end as channel from receptionist_calls c ${crmCallerMatch} where c.id=$1`, [callId])
     if (!call) throw new Error('Call unavailable')
     if (phase === 'started' && call.ended_at) return
     const tokens = await sql.query(`select distinct p.token from push_tokens p join users u on u.id=p.user_id where u.role='owner'`)
@@ -5823,8 +5824,8 @@ async function sendReceptionistPush(env: Env) {
       const result = await fetch(`https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`, {
         method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: phase === 'started'
-          ? callStartedPushMessage(token, call as { id: string; caller_phone: string; channel?: string })
-          : callEndedPushMessage(token, call as { id: string; caller_phone: string; duration_ms?: number; job_id?: string }) }),
+          ? callStartedPushMessage(token, call as { id: string; caller_phone: string; customer?: string | null; channel?: string })
+          : callEndedPushMessage(token, call as { id: string; caller_phone: string; customer?: string | null; channel?: string; duration_ms?: number; job_id?: string }) }),
       })
       if (!result.ok) throw new Error('Call push delivery not confirmed')
     }

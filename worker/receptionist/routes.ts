@@ -1,3 +1,4 @@
+import { crmCallerMatch } from './caller-identity'
 import type { NeonQueryFunction } from '@neondatabase/serverless'
 import { closingContext } from './conversation'
 import { inboundPhoneBlock, phoneBlockManagement } from './phone-blocks'
@@ -114,10 +115,11 @@ export async function receptionistRoute(request: Request, env: ReceptionistEnv, 
           case when exists(select 1 from receptionist_web_sessions w where w.provider_call_id=c.provider_call_id) then 'web' else 'phone' end as channel,
           c.location_city,c.location_zip,j.address as job_address,
           c.caller_phone,c.duration_ms,c.disconnect_reason,b.kind as callback_kind,
-          right(c.caller_phone,4) as phone_last_four,coalesce(nullif(j.customer,''),b.customer) as customer,b.reason,b.status as callback_status,n.status as notification_status
+          right(c.caller_phone,4) as phone_last_four,coalesce(crm_caller.name,nullif(j.customer,''),b.customer) as customer,b.reason,b.status as callback_status,n.status as notification_status
           from receptionist_calls c left join receptionist_callbacks b on b.call_id=c.id
           left join jobs j on j.id=c.job_id
           left join receptionist_notifications n on n.call_id=c.id and n.kind='owner_push'
+          ${crmCallerMatch}
           where ($1::boolean=false or b.kind='abandoned')
           and ($2::date is null or (c.started_at >= ($2::date::timestamp at time zone 'America/Indiana/Indianapolis')
             and c.started_at < (($2::date + 1)::timestamp at time zone 'America/Indiana/Indianapolis')))
@@ -133,10 +135,10 @@ export async function receptionistRoute(request: Request, env: ReceptionistEnv, 
         return response(await deleteConversation(sql, decodeURIComponent(detail[1]), actor, env))
       }
       if (detail && request.method === 'GET') {
-        const [saved] = await sql.query(`select c.*,coalesce(nullif(j.customer,''),b.customer) as customer,b.reason,b.status as callback_status,b.kind as callback_kind,j.address as job_address,
+        const [saved] = await sql.query(`select c.*,coalesce(crm_caller.name,nullif(j.customer,''),b.customer) as customer,b.reason,b.status as callback_status,b.kind as callback_kind,j.address as job_address,
           case when exists(select 1 from receptionist_web_sessions w where w.provider_call_id=c.provider_call_id) then 'web' else 'phone' end as channel
           from receptionist_calls c left join receptionist_callbacks b on b.call_id=c.id
-          left join jobs j on j.id=c.job_id where c.id=$1`, [decodeURIComponent(detail[1])])
+          left join jobs j on j.id=c.job_id ${crmCallerMatch} where c.id=$1`, [decodeURIComponent(detail[1])])
         if (!saved) return response({ error: 'Call not found' }, 404)
         return response({ ...saved, location: callLocation(saved) })
       }
