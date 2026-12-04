@@ -4,7 +4,7 @@ import { inboundPhoneBlock, phoneBlockManagement } from './phone-blocks'
 import { validCallDate } from '../../shared/receptionist-calendar'
 import { deleteConversation } from './delete-conversation'
 import { calendarDate, defaultReceptionistSettings, exactKeys, object, phoneNumber, receptionistTools, ReceptionistError, serviceEligibility, serviceRequest, textField, validateReceptionistSettings } from '../../shared/receptionist'
-import { limitedBody, retellCall, retellMetrics, verifyRetell } from './retell'
+import { limitedBody, RETELL_TOOL_BODY_LIMIT, RETELL_WEBHOOK_BODY_LIMIT, retellCall, retellMetrics, verifyRetell } from './retell'
 import { AddressReviewRequired, bookingInput, verifyBookingAddress, type PhoneBooking } from './booking'
 import { serviceAreaDecision, serviceZipDecision } from '../../shared/receptionist-area'
 import { liveModeAllowed, settingsModeAllowed } from './mode'
@@ -86,7 +86,7 @@ export async function receptionistRoute(request: Request, env: ReceptionistEnv, 
           count(*) filter (where job_id is not null)::int as booked_calls,
           count(cost_cents)::int as priced_calls,sum(cost_cents) as recorded_cost_cents,
           avg(latency_ms) as mean_call_median_latency_ms,
-          (select count(*)::int from receptionist_callbacks where status='pending') as pending_callbacks
+          (select count(*)::int from receptionist_callbacks where status='pending' and kind<>'abandoned') as pending_callbacks
           from receptionist_calls`)
         return response(stats)
       }
@@ -177,7 +177,7 @@ export async function receptionistRoute(request: Request, env: ReceptionistEnv, 
     }
     if (env.AI_RECEPTIONIST_ENABLED !== 'true' || !env.RETELL_WEBHOOK_API_KEY || !env.RETELL_AGENT_ID || !env.RETELL_TEST_PHONE) throw new ReceptionistError('Receptionist unavailable', 503)
     if (request.method !== 'POST' || !/^\/providers\/retell\/(webhook|tools\/[a-zA-Z]+)$/.test(path)) throw new ReceptionistError('Not found', 404)
-    const raw = await limitedBody(request)
+    const raw = await limitedBody(request, path === '/providers/retell/webhook' ? RETELL_WEBHOOK_BODY_LIMIT : RETELL_TOOL_BODY_LIMIT)
     stage = 'signature'
     if (!await verifyRetell(raw, request.headers.get('x-retell-signature') || '', env.RETELL_WEBHOOK_API_KEY)) throw new ReceptionistError('Invalid signature', 401)
     stage = 'call_identity'
