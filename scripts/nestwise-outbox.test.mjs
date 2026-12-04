@@ -20,7 +20,7 @@ async function fixture() {
     }};
   }else db = new PGlite();
   await db.exec(`create table jobs(id text primary key,payments jsonb default '[]',status text default 'new',paid boolean default false);`);
-  await db.exec(`create table offline_payments(id uuid primary key,job_id text references jobs,amount_cents integer,payment_date date,status text,method text,created_at timestamptz default now(),voided_at timestamptz,note text,void_reason text);`);
+  await db.exec(`create table offline_payments(id uuid primary key,job_id text references jobs,amount_cents integer,payment_date date,status text,method text,created_at timestamptz default now(),voided_at timestamptz,note text,void_reason text,voided_by text);`);
   await db.exec(`create table stripe_payment_attempts(id text primary key,job_id text references jobs,internal_status text,stripe_status text,charge_amount_cents integer,actual_fee_cents integer,actual_net_cents integer,currency text,metadata jsonb);
     create table parts_receipts(id text primary key,job_id text references jobs,status text,content_hash text,data jsonb,deleted_at timestamptz,confirmed_at timestamptz,created_by text);`);
   await db.exec(await readFile(new URL('../migrations/2026-10-20_nestwise_outbox.sql', import.meta.url), 'utf8'));
@@ -519,6 +519,96 @@ test('erroneous check is reversed once, acknowledged, and followed by exact repl
   const events=(await db.query("select body from nestwise_integration.outbox where job_id='check-reversal' order by order_revision")).rows.map(e=>JSON.parse(e.body));
   assert.deepEqual(events.map(e=>[e.type,e.amount_cents]),[['job.payment_recorded',43000],['job.payment_entry_reversed',43000],['job.payment_recorded',27000],['job.payment_recorded',16000],['job.financials_finalized',undefined]]);
   assert.deepEqual(events.at(-1).totals,{payments_cents:43000,refunds_cents:0,fees_net_cents:0,parts_net_cents:0});
+ }finally{await db.close();}
+});
+
+test('Zelle entry-error attestation reverses once; an actual refund remains a distinct review', async()=>{
+ const db=await fixture();
+ try{
+  for(const name of ['2026-11-04_nestwise_income_policy.sql','2026-11-05_nestwise_received_payments.sql','2026-11-29_nestwise_unpaid_cancellation.sql','2026-11-29_nestwise_recorded_payment_reversal.sql','2026-12-04_nestwise_attested_entry_errors.sql'])
+   await db.exec(await readFile(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const step=async(n=6)=>{for(let i=0;i<n;i++)await db.query('select nestwise_integration.process_changes(20)')};
+  const claim=async job=>(await db.query('select * from nestwise_integration.claim_delivery(20)')).rows.find(r=>JSON.parse(r.body).source_order_id===job);
+  const ack=e=>db.query("select nestwise_integration.finish_delivery($1,$2,202,'acked','posted')",[e.id,e.lease_id]);
+  const events=async job=>(await db.query('select body from nestwise_integration.outbox where job_id=$1 order by order_revision',[job])).rows.map(x=>JSON.parse(x.body));
+  await db.exec("update nestwise_integration.configuration set capture_enabled=true,done_or_parts_enabled=true; alter table parts_receipts add column inventory_usage_id uuid");
+  const entries=[
+   ['zelle-auto','85000000-0000-4000-8000-000000000001','entry_error'],
+   ['zelle-refund','85000000-0000-4000-8000-000000000002','returned'],
+   ['zelle-old','85000000-0000-4000-8000-000000000003',null]
+  ];
+  const original=new Map();
+  for(const [job,id,disposition] of entries){
+   await db.query('insert into jobs(id) values($1)',[job]);
+   await db.query("insert into offline_payments(id,job_id,amount_cents,payment_date,status,method) values($1,$2,8900,'2026-12-03','succeeded','zelle')",[id,job]);
+   await db.query('update jobs set payments=$2::jsonb,paid=true where id=$1',[job,JSON.stringify([{id,source:'offline',status:'succeeded',amount:89}])]);
+   await step();
+   const event=await claim(job); original.set(job,event); await ack(event);
+   await db.query("update offline_payments set status='voided',voided_at='2026-12-03T18:15:19.688Z',void_reason='Mistake',voided_by='owner',void_disposition=$2 where id=$1",[id,disposition]);
+   await db.query('update jobs set payments=$2::jsonb,paid=false where id=$1',[job,JSON.stringify([{id,source:'offline',status:'voided',amount:89,voidedAt:'2026-12-03T18:15:19.688Z'}])]);
+   await step();
+   assert.deepEqual((await events(job)).map(x=>x.type),disposition==='entry_error'?['job.payment_recorded','job.payment_entry_reversed']:['job.payment_recorded']);
+   if(disposition==='entry_error'){
+    const reversal=await claim(job);assert.equal(JSON.parse(reversal.body).reference_event_id,event.id);await ack(reversal);await step();
+   }
+  }
+  const oldChange=(await db.query("select id from nestwise_integration.changes where job_id='zelle-old' and source_kind='offline_payment' and after_data->>'status'='voided'")).rows[0].id;
+  const manual='85000000-0000-4000-8000-000000000004';
+  for(let i=0;i<2;i++)await db.query("select nestwise_integration.confirm_payment_entry_reversal($1,$2,'owner','Owner verified wrong order, no transfer was received')",[manual,oldChange]);
+  assert.deepEqual((await events('zelle-old')).map(x=>x.type),['job.payment_recorded','job.payment_entry_reversed']);
+  await ack(await claim('zelle-old'));
+  const realChange=(await db.query("select id from nestwise_integration.changes where job_id='zelle-refund' and source_kind='offline_payment' and after_data->>'status'='voided'")).rows[0].id;
+  await assert.rejects(db.query("select nestwise_integration.confirm_payment_entry_reversal($1,$2,'owner','This is a conflicting test attestation')",['85000000-0000-4000-8000-000000000005',realChange]),/unsupported_payment_entry_reversal/);
+  const old=entries[0][1],replacement='85000000-0000-4000-8000-000000000006';
+  await db.query("insert into offline_payments(id,job_id,amount_cents,payment_date,status,method) values($1,'zelle-auto',43500,'2026-12-03','succeeded','zelle')",[replacement]);
+  await db.query("update jobs set payments=$1::jsonb,paid=true where id='zelle-auto'",[JSON.stringify([{id:old,source:'offline',status:'voided',amount:89,voidedAt:'2026-12-03T18:15:19.688Z'},{id:replacement,source:'offline',status:'succeeded',amount:435}])]);
+  await db.exec("update jobs set status='complete' where id='zelle-auto'");
+  await db.exec(`insert into parts_receipts(id,job_id,status,content_hash,data,inventory_usage_id)
+   values('stock-pump','zelle-auto','confirmed',repeat('f',64),'{"currency":"USD","expenseCents":2139,"totalCents":2139,"date":"2026-12-04"}','85000000-0000-4000-8000-000000000007')`);
+  await step(14);
+  const final=await events('zelle-auto');
+  assert.deepEqual(final.map(x=>[x.type,x.amount_cents]),[['job.payment_recorded',8900],['job.payment_entry_reversed',8900],['job.payment_recorded',43500],['job.financials_finalized',undefined]]);
+  assert.equal(final.at(-1).totals.payments_cents,43500);
+  assert.equal(final.at(-1).totals.parts_net_cents,0);
+  assert.equal((await db.query("select review_reason,captured_revision=processed_capture_revision as complete from nestwise_integration.order_streams where job_id='zelle-auto'")).rows[0].complete,true);
+  const queuedOriginal='85000000-0000-4000-8000-000000000008';
+  await db.query("insert into jobs(id) values('zelle-unacked')");
+  await db.query("insert into offline_payments(id,job_id,amount_cents,payment_date,status,method) values($1,'zelle-unacked',8900,'2026-12-03','succeeded','zelle')",[queuedOriginal]);
+  await db.query("update jobs set payments=$1::jsonb,paid=true where id='zelle-unacked'",[JSON.stringify([{id:queuedOriginal,source:'offline',status:'succeeded',amount:89}])]);
+  await step();
+  await db.query("update offline_payments set status='voided',voided_at='2026-12-03T18:15:19.688Z',void_reason='Wrong order',voided_by='owner',void_disposition='entry_error' where id=$1",[queuedOriginal]);
+  await db.query("update jobs set payments=$1::jsonb,paid=false where id='zelle-unacked'",[JSON.stringify([{id:queuedOriginal,source:'offline',status:'voided',amount:89,voidedAt:'2026-12-03T18:15:19.688Z'}])]);
+  await step();
+  assert.deepEqual((await events('zelle-unacked')).map(x=>x.type),['job.payment_recorded','job.payment_entry_reversed']);
+  const firstQueued=await claim('zelle-unacked');assert.equal(JSON.parse(firstQueued.body).type,'job.payment_recorded');
+  await ack(firstQueued);
+  const secondQueued=await claim('zelle-unacked');assert.equal(JSON.parse(secondQueued.body).type,'job.payment_entry_reversed');await ack(secondQueued);
+  await step();
+  assert.equal((await db.query("select captured_revision=processed_capture_revision as complete from nestwise_integration.order_streams where job_id='zelle-unacked'")).rows[0].complete,true);
+
+ }finally{await db.close();}
+});
+
+test('dated parts receipt does not starve behind older unresolved orders',async()=>{
+ const db=await fixture();
+ try{
+  for(const name of ['2026-11-04_nestwise_income_policy.sql','2026-11-05_nestwise_received_payments.sql','2026-11-29_nestwise_unpaid_cancellation.sql','2026-11-29_nestwise_recorded_payment_reversal.sql','2026-12-04_nestwise_attested_entry_errors.sql'])
+   await db.exec(await readFile(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  await db.exec(`update nestwise_integration.configuration set capture_enabled=true,done_or_parts_enabled=true;
+   insert into jobs(id) select 'older-'||i from generate_series(1,25) i;
+   insert into parts_receipts(id,job_id,status,content_hash,data)
+    select 'manual-'||i,'older-'||i,'confirmed','manual:'||i,'{"currency":"USD","expenseCents":1800}'
+    from generate_series(1,25) i;
+   select nestwise_integration.process_changes(20);select nestwise_integration.process_changes(20);
+   insert into jobs(id) values('later-dated');
+   insert into parts_receipts(id,job_id,status,content_hash,data) values
+    ('later-receipt','later-dated','confirmed',repeat('e',64),'{"currency":"USD","expenseCents":5823,"totalCents":5823,"date":"2026-12-02"}');
+   select nestwise_integration.process_changes(20);select nestwise_integration.process_changes(20);`);
+  const posted=(await db.query("select body from nestwise_integration.outbox")).rows.map(x=>JSON.parse(x.body));
+  assert.equal(posted.length,1);assert.equal(posted[0].type,'job.part_cost_recorded');
+  assert.equal(posted[0].amount_cents,5823);assert.equal(posted[0].paid_at,'2026-12-02T00:00:00.000Z');
+  const held=(await db.query("select count(*)::int as n from nestwise_integration.order_streams where review_reason='source_requires_review'")).rows[0].n;
+  assert.equal(held,25);
  }finally{await db.close();}
 });
 

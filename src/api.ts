@@ -600,7 +600,7 @@ export async function createOfflinePayment(jobId: string, payload: OfflinePaymen
   return normalizeJobRow((await response.json()) as JobRow)
 }
 
-export async function voidOfflinePayment(jobId: string, paymentId: string, payload: { reason: string }, token?: string) {
+export async function voidOfflinePayment(jobId: string, paymentId: string, payload: { reason: string; disposition?: 'entry_error' | 'returned' }, token?: string) {
   if (!apiUrl) throw new Error('API is not configured')
 
   const response = await fetch(`${apiUrl}/api/jobs/${encodeURIComponent(jobId)}/payments/${encodeURIComponent(paymentId)}/void`, {
