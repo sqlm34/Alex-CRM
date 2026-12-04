@@ -233,3 +233,29 @@ export async function readStatisticsOrders(sql: ReturnType<typeof neon>, month: 
     order by service_date desc,id`, [month + '-01', status])
   return { month, status, orders }
 }
+
+// Same eligibility and amount as crm_refresh_statistics.cash_parts. A parts
+// receipt generated from stock usage is deliberately excluded from cash spend.
+export async function readStatisticsPartPurchases(sql: ReturnType<typeof neon>, month: string) {
+  if (!/^(19|20|21)\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('Invalid statistics month')
+  await ensureStatistics(sql)
+  const purchases = await sql.query(`select r.id, j.id as "jobId", paid.date::text as date,
+    left(coalesce(r.data->>'supplier',''),200) as supplier,
+    crm_stat_number(coalesce(r.data->>'expenseCents',r.data->>'totalCents'))::double precision as "countedCents",
+    crm_stat_number(r.data->>'totalCents',null)::double precision as "receiptCents",
+    coalesce((select jsonb_agg(jsonb_build_object(
+      'description',left(coalesce(i.value->>'description',''),500),
+      'partNumber',left(coalesce(i.value->>'partNumber',''),100),
+      'quantity',crm_stat_number(i.value->>'quantity',null),
+      'amountCents',crm_stat_number(i.value->>'amountCents',null)
+    ) order by i.ordinality) from jsonb_array_elements(case
+        when jsonb_typeof(r.data->'items')='array' then r.data->'items' else '[]'::jsonb end)
+        with ordinality as i(value,ordinality) where i.ordinality<=100), '[]'::jsonb) as items
+    from parts_receipts r left join jobs j on j.id=r.job_id
+    cross join lateral (select crm_stat_receipt_date(r.data->>'date') as date) paid
+    where r.status='confirmed' and r.deleted_at is null
+      and nullif(to_jsonb(r)->>'inventory_usage_id','') is null and r.data->>'currency'='USD'
+      and paid.date >= $1::date and paid.date < ($1::date + interval '1 month')
+    order by paid.date desc,r.id`, [month + '-01'])
+  return { month, purchases }
+}

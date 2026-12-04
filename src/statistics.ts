@@ -8,7 +8,7 @@ export type AcquisitionStatistics = {
 }
 export type OrderStatusStatistics = { month: string; total: number; completed: number; canceled: number; active: number }
 export type StatisticsOrderFilter = 'all' | 'complete' | 'canceled' | 'active'
-export type StatisticsView = { month: string; expanded: boolean; orderStatus?: StatisticsOrderFilter }
+export type StatisticsView = { month: string; expanded: boolean; orderStatus?: StatisticsOrderFilter; partsExpanded?: boolean }
 export type MonthlyStatistics = {
   month: string; orders: number; gross: number; parts: number; fees: number; net: number
   withoutReceipts: number; updatedAt?: string

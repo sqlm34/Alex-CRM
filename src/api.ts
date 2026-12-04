@@ -305,6 +305,18 @@ export async function fetchStatistics(token?: string, signal?: AbortSignal): Pro
 }
 
 export type MissingReceiptOrder = { id: string; customer: string; appliance: string; service_date: string; status: string }
+export type StatisticsPartPurchase = {
+  id: string; jobId: string | null; date: string; supplier: string; countedCents: number; receiptCents: number | null;
+  items: { description: string; partNumber: string; quantity: number | null; amountCents: number | null }[];
+}
+export async function fetchStatisticsPartPurchases(month: string, token?: string, signal?: AbortSignal): Promise<{ month: string; purchases: StatisticsPartPurchase[] }> {
+  if (!apiUrl || !token) throw new Error('Please sign in to view statistics')
+  const response = await fetch(`${apiUrl}/api/statistics/part-purchases?month=${encodeURIComponent(month)}`, { cache: 'no-store', headers: authHeaders(token), signal })
+  if (!response.ok) throw await parseApiError(response, 'Unable to load parts purchases')
+  const data = await response.json()
+  if (data?.month !== month || !Array.isArray(data.purchases)) throw new Error('Parts purchase details are unavailable')
+  return data
+}
 export async function fetchStatisticsOrders(month: string, status: import('./statistics').StatisticsOrderFilter, token?: string, signal?: AbortSignal): Promise<{ orders: MissingReceiptOrder[] }> {
   if (!apiUrl || !token) throw new Error('Please sign in to view statistics')
   const response = await fetch(`${apiUrl}/api/statistics/orders?month=${encodeURIComponent(month)}&status=${encodeURIComponent(status)}`, { cache: 'no-store', headers: authHeaders(token), signal })
