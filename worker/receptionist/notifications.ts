@@ -1,11 +1,16 @@
 import type { NeonQueryFunction } from '@neondatabase/serverless'
 
-export function callStartedPushMessage(token: string, call: { id: string; caller_phone: string; channel?: string }) {
+function callIdentity(call: { caller_phone: string; customer?: string | null; channel?: string }) {
+  const name = call.channel === 'web' ? '' : call.customer?.replace(/\s+/g, ' ').trim().slice(0, 100)
+  return name ? `${name}${call.caller_phone ? ` · ${call.caller_phone}` : ''}` : call.caller_phone || 'Unknown caller'
+}
+
+export function callStartedPushMessage(token: string, call: { id: string; caller_phone: string; customer?: string | null; channel?: string }) {
   const web = call.channel === 'web'
   const title = web ? 'Starting Book by Voice' : 'Phone Emily · Call in progress'
   const body = web
     ? 'A website visitor is speaking with Emily. Appointment not confirmed yet. Open CRM for conversation details.'
-    : `${call.caller_phone || 'Unknown caller'}\nEmily is speaking with a customer. Open CRM for call details.`
+    : `${callIdentity(call)}\nEmily is speaking with a customer. Open CRM for call details.`
   const icon = web ? 'ic_stat_site_booking' : 'ic_stat_phone_assistant'
   return { token, notification: { title, body },
     data: { event: 'receptionist_call', call_id: call.id, title, body, notificationIcon: icon, call_phase: 'started' },
@@ -13,12 +18,12 @@ export function callStartedPushMessage(token: string, call: { id: string; caller
       tag: `call-${call.id}`, icon, notification_priority: 'PRIORITY_MAX', visibility: 'PRIVATE' } } }
 }
 
-export function callEndedPushMessage(token: string, call: { id: string; caller_phone: string; duration_ms?: number | string | null; job_id?: string | null; channel?: string }) {
+export function callEndedPushMessage(token: string, call: { id: string; caller_phone: string; customer?: string | null; duration_ms?: number | string | null; job_id?: string | null; channel?: string }) {
   const title = `${call.channel === 'web' ? 'Book by Voice' : 'Phone Emily'} · ${call.job_id ? 'Appointment booked' : 'Call ended'}`
   const icon = call.channel === 'web' ? (call.job_id ? 'ic_stat_site_booking' : 'ic_stat_call_ended') : 'ic_stat_phone_assistant'
   const seconds = call.duration_ms == null ? null : Math.floor(Number(call.duration_ms) / 1000)
   const duration = seconds == null ? '' : ` - ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-  const body = `${call.caller_phone || 'Unknown caller'}${duration}\nOpen CRM for call details and recording.`
+  const body = `${callIdentity(call)}${duration}\nOpen CRM for call details and recording.`
   return { token, notification: { title, body }, data: { event: 'receptionist_call', call_id: call.id, title, body, notificationIcon: icon },
     android: { priority: 'HIGH', ttl: '86400s', notification: { channel_id: 'alex-new-orders-v5', sound: 'nice_melodic_sound',
       tag: `call-${call.id}`, icon, notification_priority: 'PRIORITY_MAX', visibility: 'PRIVATE' } } }
