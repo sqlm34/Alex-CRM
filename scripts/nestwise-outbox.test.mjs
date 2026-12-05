@@ -612,6 +612,50 @@ test('dated parts receipt does not starve behind older unresolved orders',async(
  }finally{await db.close();}
 });
 
+test('bounded review rotation lets a late Zelle pass 34 blocked heads without changing their holds',async()=>{
+ const db=await fixture();
+ try{
+  for(const name of ['2026-11-04_nestwise_income_policy.sql','2026-11-05_nestwise_received_payments.sql','2026-11-29_nestwise_unpaid_cancellation.sql','2026-11-29_nestwise_recorded_payment_reversal.sql','2026-12-04_nestwise_attested_entry_errors.sql'])
+   await db.exec(await readFile(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  await db.exec(`alter table parts_receipts add column inventory_usage_id text;
+   update nestwise_integration.configuration set capture_enabled=true,done_or_parts_enabled=true;
+   insert into jobs(id) select 'blocked-'||i from generate_series(1,34) i;
+   insert into parts_receipts(id,job_id,status,content_hash,data)
+    select 'manual-'||i,'blocked-'||i,'confirmed','manual:'||i,'{"currency":"USD","expenseCents":1800}'
+    from generate_series(1,34) i;
+   select nestwise_integration.process_changes(20);select nestwise_integration.process_changes(20);
+   insert into jobs(id) values('fair-late-zelle');
+   insert into parts_receipts(id,job_id,status,content_hash,data,inventory_usage_id) values
+    ('stock','fair-late-zelle','confirmed','inventory:stock','{"currency":"USD","expenseCents":2032}','stock-use');
+   select nestwise_integration.process_changes(20);
+   update jobs set status='complete' where id='fair-late-zelle';
+   update parts_receipts set data='{"currency":"USD","expenseCents":1016}' where id='stock';
+   insert into offline_payments(id,job_id,amount_cents,payment_date,status,method)
+    values('88000000-0000-4000-8000-000000000161','fair-late-zelle',68500,'2026-12-04','succeeded','zelle');
+   update jobs set payments='[{"id":"88000000-0000-4000-8000-000000000161","source":"offline","status":"succeeded","amount":"685.00"}]',paid=true where id='fair-late-zelle';
+   select nestwise_integration.process_changes(20);select nestwise_integration.process_changes(20);`);
+  const read=async()=> (await db.query('select body::jsonb body from nestwise_integration.outbox order by order_revision')).rows.map(r=>r.body);
+  assert.deepEqual(await read(),[],'same old heads starve the order before the fix');
+  await db.exec(await readFile(new URL('../migrations/2026-12-05_nestwise_fair_review_rotation.sql',import.meta.url),'utf8'));
+  assert.deepEqual(await read(),[],'migration itself emits no financial events');
+  await db.exec('select nestwise_integration.process_changes(20)');
+  assert.deepEqual(await read(),[],'hard batch cap remains 20');
+  assert.equal((await db.query('select count(*)::int n from nestwise_integration.review_rotation')).rows[0].n,20);
+  for(let i=0;i<6;i++)await db.exec('select nestwise_integration.process_changes(20)');
+  const events=await read();
+  assert.deepEqual(events.map(e=>e.type),['job.financials_finalized','job.payment_recorded']);
+  assert.deepEqual(events.map(e=>e.order_revision),[1,2]);
+  assert.equal(events[1].amount_cents,68500);
+  assert.equal(events[1].paid_at,'2026-12-04T00:00:00.000Z');
+  const stream=(await db.query("select captured_revision,processed_capture_revision,review_reason from nestwise_integration.order_streams where job_id='fair-late-zelle'")).rows[0];
+  assert.equal(stream.captured_revision,stream.processed_capture_revision);
+  assert.equal(stream.review_reason,null);
+  assert.equal((await db.query("select count(*)::int n from nestwise_integration.order_streams where review_reason='source_requires_review'")).rows[0].n,34);
+  for(let i=0;i<3;i++)await db.exec('select nestwise_integration.process_changes(20)');
+  assert.deepEqual(await read(),events,'retries do not generate another payment or cash parts cost');
+ }finally{await db.close();}
+});
+
 test('operator retry preserves event identity, is idempotent and cannot bypass financial review',async()=>{
  const db=await fixture();
  try{
