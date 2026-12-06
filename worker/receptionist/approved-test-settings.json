@@ -9,7 +9,7 @@
   },
   "appliances": ["Washer repair", "Dryer repair", "Dishwasher repair", "Oven repair", "Refrigerator repair"],
   "suspectedSealedSystemDiagnostic": false,
-  "diagnosticFee": "The diagnostic fee is $89. This fee is waived if you proceed with the repair.",
+  "diagnosticFee": "$89: quote after diagnosis; waived if approved before visit ends. Repair may be later; later approval: no refund/credit.",
   "transferPhone": "",
   "publicPhone": "+14632488429",
   "revision": 0

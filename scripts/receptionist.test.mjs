@@ -602,7 +602,7 @@ test('approved website coverage and owner fee are staged without enabling calls'
   assert.deepEqual(staged.serviceZips, area.approvedServiceZips)
   assert.equal(new Set(staged.serviceZips).size, 23)
   assert.deepEqual(staged.northIndianapolis, area.northIndianapolisDefaults)
-  assert.equal(staged.diagnosticFee, 'The diagnostic fee is $89. This fee is waived if you proceed with the repair.')
+  assert.equal(staged.diagnosticFee, '$89: quote after diagnosis; waived if approved before visit ends. Repair may be later; later approval: no refund/credit.')
 })
 test('Retell tool configuration matches routes and cannot target production', () => {
   const tools = config.retellTestTools('https://alex-crm-receptionist-test.alexeasyrepair.workers.dev')

@@ -5103,3 +5103,5 @@ html.pull-refresh-enabled { overscroll-behavior-y: none; }
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+
+.booking-brand span:last-child { max-width: 760px; font-size: 12px; line-height: 1.5; }

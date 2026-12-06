@@ -2783,7 +2783,7 @@ function BookingPage({ googleMapsReady }: { googleMapsReady: boolean }) {
           <div>
             <strong>Alex Appliance Repair</strong>
             <span>SERVICE CALL - $89</span>
-            <span>Service call fee waived with completed repair.</span>
+            <span>The diagnostic service call is $89. After diagnosis, the technician provides a repair quote. The fee is waived only if you approve that quote before the same visit ends, even if the repair is completed later. If you approve after that visit ends, the $89 is not refunded or credited toward the repair.</span>
           </div>
         </div>
       </header>
