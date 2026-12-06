@@ -690,6 +690,106 @@ for (const patch of [{ agent_id: 'other' }, { to_number: '+13175550149' }, { dir
 test('body size checked on stream, not just Content-Length', async () => {
   await assert.rejects(retell.limitedBody(new Request('https://example.com', { method: 'POST', body: '123456' }), 5), /Payload too large/)
 })
+test('large lifecycle payloads retain signature and identity checks without widening booking limits', async () => {
+  const now = Date.now()
+  const payload = { event: 'call_analyzed', call: { ...call, call_status: 'ended', start_timestamp: now - 600000, end_timestamp: now, transcript: 'synthetic '.repeat(15000) } }
+  const raw = JSON.stringify(payload)
+  assert.ok(Buffer.byteLength(raw) > retell.RETELL_TOOL_BODY_LIMIT)
+  assert.ok(Buffer.byteLength(raw) < retell.RETELL_WEBHOOK_BODY_LIMIT)
+  let queries = 0, bookings = 0
+  const deps = { owner: async () => { throw Error('Must use signed provider auth') },
+    sql: { query: async sql => { queries++; return sql.startsWith('select settings') ? [{ settings, revision: 0 }] : [] } },
+    book: async () => { bookings++; throw Error('Lifecycle events must never book') } }
+  const invoke = async (body, path = 'webhook', signature = null) => receptionistRoute(new Request(`https://example.com/api/receptionist/providers/retell/${path}`, {
+    method: 'POST', body, headers: { 'x-retell-signature': signature ?? await sign(body) },
+  }), env, deps)
+  for (const event of ['call_ended', 'call_analyzed']) {
+    const result = await invoke(JSON.stringify({ ...payload, event }))
+    assert.equal(result.status, 200)
+    assert.deepEqual(result.value, { received: true })
+  }
+  assert.ok(queries > 0)
+  queries = 0
+  assert.equal((await invoke(raw + ' ', 'webhook', await sign(raw))).status, 401)
+  assert.equal(queries, 0)
+  assert.equal((await invoke(raw, 'webhook', await sign(raw, env.RETELL_WEBHOOK_API_KEY, now - 600000))).status, 401)
+  assert.equal(queries, 0)
+  assert.equal((await invoke(JSON.stringify({ ...payload, call: { ...payload.call, agent_id: 'foreign' } }))).status, 403)
+  assert.equal(queries, 0)
+  assert.equal((await invoke(raw, 'tools/createBooking')).status, 413)
+  assert.equal(queries, 0)
+  assert.equal((await invoke('x'.repeat(retell.RETELL_WEBHOOK_BODY_LIMIT + 1))).status, 413)
+  assert.equal(queries, 0)
+  assert.equal(bookings, 0)
+})
+test('webhook stream bound counts bytes across chunks even with a misleading length header', async () => {
+  const body = new ReadableStream({ start(controller) {
+    controller.enqueue(new Uint8Array(600000))
+    controller.enqueue(new Uint8Array(600000))
+    controller.close()
+  } })
+  await assert.rejects(retell.limitedBody(new Request('https://example.com', {
+    method: 'POST', body, duplex: 'half', headers: { 'Content-Length': '1' },
+  }), retell.RETELL_WEBHOOK_BODY_LIMIT), error => error.status === 413)
+})
+test('embedded PostgreSQL: large ended/analyzed events finish once without a job or callback', async () => {
+  const { PGlite } = await import('@electric-sql/pglite')
+  const db = new PGlite()
+  const sql = { query: async (text, values) => (await db.query(text, values)).rows }
+  try {
+    await db.exec('create table jobs(id text primary key); create table receptionist_deleted_calls(call_id text primary key);')
+    for (const migration of ['2026-10-16_ai_receptionist.sql', '2026-10-17_receptionist_abandoned_calls.sql']) {
+      await db.exec(readFileSync(resolve(root, 'migrations', migration), 'utf8'))
+    }
+    await sql.query('update receptionist_settings set settings=$1::jsonb', [JSON.stringify(settings)])
+    const now = Date.now()
+    const terminal = { ...call, call_id: 'call_large_synthetic', call_status: 'ended', start_timestamp: now - 650000,
+      end_timestamp: now, duration_ms: 650000, disconnection_reason: 'user_hangup', transcript: 'PRIVATE SYNTHETIC '.repeat(8000), call_cost: { combined_cost: 99.25 } }
+    const deps = { sql, owner: async () => 'test-owner', book: async () => { throw Error('Lifecycle may not book') } }
+    for (const event of ['call_ended', 'call_analyzed', 'call_ended', 'call_analyzed']) {
+      const raw = JSON.stringify({ event, call: terminal })
+      const response = await receptionistRoute(new Request('https://example.com/api/receptionist/providers/retell/webhook', {
+        method: 'POST', body: raw, headers: { 'x-retell-signature': await sign(raw) },
+      }), env, deps)
+      assert.equal(response.status, 200)
+    }
+    const [saved] = await sql.query('select * from receptionist_calls')
+    assert.equal(saved.outcome, 'ended')
+    assert.equal(saved.ended_at.getTime(), now)
+    assert.equal(Number(saved.duration_ms), 650000)
+    assert.equal(saved.disconnect_reason, 'user_hangup')
+    assert.equal(Number(saved.cost_cents), 99.25)
+    assert.equal(saved.job_id, null)
+    assert.ok(!JSON.stringify(saved).includes('PRIVATE SYNTHETIC'))
+    const counts = await sql.query('select event_type,count(*)::int as n from receptionist_events group by event_type order by event_type')
+    assert.deepEqual(counts, [{ event_type: 'call_analyzed', n: 1 }, { event_type: 'call_ended', n: 1 }, { event_type: 'call_push_pending', n: 1 }])
+    assert.equal((await sql.query('select count(*)::int as n from jobs'))[0].n, 0)
+    assert.equal((await sql.query('select count(*)::int as n from receptionist_callbacks'))[0].n, 0)
+    for (const [id, kind] of [['requested', 'requested'], ['disconnected', 'abandoned']]) {
+      await sql.query("insert into receptionist_calls(id,provider,provider_call_id,caller_phone) values($1,'retell',$1,'synthetic')", [id])
+      await sql.query("insert into receptionist_callbacks(call_id,customer,phone,reason,kind) values($1,'Synthetic','synthetic','Synthetic',$2)", [id, kind])
+    }
+    const stats = await receptionistRoute(new Request('https://example.com/api/receptionist/stats'), env, deps)
+    assert.equal(stats.value.pending_callbacks, 1)
+  } finally { await db.close() }
+})
+test('automatic hangup follow-ups do not appear as consented callbacks', () => {
+  const rows = [{ callback_kind: 'abandoned', callback_status: 'pending' },
+    { callback_kind: 'requested', callback_status: 'pending' },
+    { callback_kind: 'requested', callback_status: 'resolved' }, {}]
+  assert.deepEqual(rows.filter(callCalendar.isPendingCallback), [rows[1]])
+})
+test('phone reliability preparation preserves the current prompt and rejects stale or malformed bases', () => {
+  const { withPhoneReliability, phoneReliabilityInstructions } = load('worker/receptionist/phone-reliability.ts')
+  const base = '[PHONE_STANDARD_SERVICE_CALL_FEE]\nApproved $89 waiver rule\n[PHONE_REQUESTED_DATE_AVAILABILITY_FIRST]\nCalendar first\n[OWNER_ROUTING_2026_11_18]\nCurrent owner routing\nCurrent exact greeting'
+  const candidate = withPhoneReliability(base)
+  assert.ok(candidate.endsWith(base))
+  assert.equal(withPhoneReliability(candidate), candidate)
+  assert.throws(() => withPhoneReliability(config.retellProductionPrompt), /Current published/)
+  assert.throws(() => withPhoneReliability(base + '[PHONE_COMPLETION_RELIABILITY_2026_12_02]'), /Malformed/)
+  assert.ok(phoneReliabilityInstructions.includes('confirmed:true and a jobId'))
+  assert.ok(phoneReliabilityInstructions.includes('does not return a job'))
+})
 const geo = { status: 'OK', results: [{ types: ['street_address'], address_components: [
   { types: ['postal_code'], short_name: '46032' }, { types: ['country'], short_name: 'US' }, { types: ['street_number'], short_name: '123' }, { types: ['route'], short_name: 'Synthetic St' },
 ], geometry: { location: { lat: 39.9, lng: -86.1 } } }] }
@@ -1041,7 +1141,8 @@ test('real PostgreSQL: atomic booking, retries, conflicts, time off, rollback an
     const metricId = `call_metrics_${Date.now()}`, start = Date.now() - 60000, end = Date.now()
     const webhook = async (event, cost, latency) => {
       const raw = JSON.stringify({ event, call: { ...call, call_id: metricId, start_timestamp: start, end_timestamp: end,
-        call_cost: { combined_cost: cost }, latency: { e2e: { p50: latency } }, transcript: 'NEVER STORE', recording_url: 'NEVER STORE' } })
+        call_cost: { combined_cost: cost }, latency: { e2e: { p50: latency } }, transcript: 'NEVER STORE '.repeat(10000), recording_url: 'NEVER STORE' } })
+      assert.ok(Buffer.byteLength(raw) > retell.RETELL_TOOL_BODY_LIMIT)
       return receptionistRoute(new Request('https://example.com/api/receptionist/providers/retell/webhook', {
         method: 'POST', body: raw, headers: { 'x-retell-signature': await sign(raw) },
       }), env, { sql: { query }, owner: async () => { throw Error('Unexpected owner authentication') } })
@@ -1057,6 +1158,7 @@ test('real PostgreSQL: atomic booking, retries, conflicts, time off, rollback an
     assert.equal(metrics.ended_at.getTime(), end)
     assert.equal(metrics.outcome, 'ended')
     assert.ok(!JSON.stringify(metrics).includes('NEVER STORE'))
+    assert.equal((await query("select count(*)::int as n from receptionist_events where call_id=$1 and event_type='call_analyzed'", [metrics.id]))[0].n, 1)
     const stats = await receptionistRoute(new Request('https://example.com/api/receptionist/stats'), env, { sql: { query }, owner: async () => 'test-owner' })
     assert.equal(stats.status, 200)
     assert.equal(stats.value.priced_calls, 1)
@@ -1109,6 +1211,8 @@ test('real PostgreSQL: atomic booking, retries, conflicts, time off, rollback an
     const [dropped] = await query('select kind,phone,reason from receptionist_callbacks where call_id=$1', [abandonedCall])
     assert.equal(dropped.kind, 'abandoned')
     assert.match(dropped.reason, /25 seconds/)
+    const callbackStats = await receptionistRoute(new Request('https://example.com/api/receptionist/stats'), env, { sql: { query }, owner: async () => 'test-owner' })
+    assert.equal(callbackStats.value.pending_callbacks, (await query("select count(*)::int as n from receptionist_callbacks where status='pending' and kind='requested'"))[0].n)
     const abandonedList = await receptionistRoute(new Request('https://example.com/api/receptionist/abandoned'), env, { sql: { query }, owner: async () => 'test-owner' })
     assert.ok(abandonedList.value.some(call => call.id === abandonedCall && call.caller_phone && Number(call.duration_ms) === 25000))
     const recording = await receptionistRoute(new Request(`https://example.com/api/receptionist/calls/${encodeURIComponent(abandonedCall)}/recording`), env, { sql: { query }, owner: async () => 'test-owner' })

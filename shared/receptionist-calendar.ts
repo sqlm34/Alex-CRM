@@ -1,4 +1,8 @@
 export const callTimeZone = 'America/Indiana/Indianapolis'
+export function isPendingCallback(call: { callback_status?: string | null; callback_kind?: string | null }) {
+  // An automatic disconnected-call follow-up does not establish callback consent.
+  return call.callback_status === 'pending' && call.callback_kind !== 'abandoned'
+}
 export function callDate(value: string | Date = new Date()) {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: callTimeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(value))
   return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)!.value).join('-')

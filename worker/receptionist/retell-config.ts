@@ -16,7 +16,7 @@ const phone = string(30, 'US callback number confirmed by the caller.')
 const confirmed = { type: 'boolean', enum: [true], description: 'True only after reading details back and receiving explicit caller confirmation.' }
 const definitions: Record<ReceptionistTool, { description: string; parameters: ReturnType<typeof object> }> = {
   getBusinessPolicies: { description: 'Read approved policies before discussing prices, service coverage or booking.', parameters: object({}) },
-  lookupCustomer: { description: 'Check for a returning caller by name; never disclose historical information.', parameters: object({ name: customer }) },
+  lookupCustomer: { description: 'Check only whether the caller is a returning customer. Returns no appointment, job ID, date, window or booking status. Never use this result to confirm a visit or disclose history.', parameters: object({ name: customer }) },
   checkServiceArea: { description: 'Check ZIP first, then geocode the full address against the approved boundary. ZIP alone is not coverage. Follow nextAction and request a confirmed callback for manual review when needed.', parameters: object({ zip: { type: 'string', pattern: '^\\d{5}$' }, address: { type: 'string', maxLength: 300, description: 'Full street number, street, city and state if already supplied; otherwise an empty string for the initial ZIP check.' } }) },
   checkServiceEligibility: { description: 'Check appliance and requested service eligibility. Do not infer a confirmed diagnosis.', parameters: service },
   checkAvailability: { description: 'Get available arrival windows. This does not reserve or confirm an appointment.', parameters: object({ date }) },
