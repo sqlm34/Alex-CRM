@@ -1,3 +1,4 @@
+import { authorizeChooser } from './connect'
 import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/server/validators/cf-worker'
 import { z } from 'zod'
@@ -59,6 +60,19 @@ export async function mcpRoute(request: Request, env: McpEnv, backendSource: Mcp
     const canonical = resource(env)
     const url = new URL(request.url)
     if (url.origin !== canonical.origin) throw new McpError('invalid_host', 403)
+    // Not used by existing plugin versions; configure explicitly for the replacement package.
+    if (url.pathname === '/mcp/connect' && env.MCP_CONNECT_CONFIG) {
+      const raw: unknown = JSON.parse(env.MCP_CONNECT_CONFIG)
+      if (!raw || typeof raw !== 'object' || !env.MCP_OAUTH_ISSUER) throw new McpError('oauth_not_configured', 503)
+      const { clientId, callbacks } = raw as Record<string, unknown>
+      if (typeof clientId !== 'string' || !/^[A-Za-z0-9_-]{12,128}$/.test(clientId)
+        || !Array.isArray(callbacks) || callbacks.length < 1 || callbacks.length > 4
+        || callbacks.some(value => typeof value !== 'string'
+          || !/^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[\w-]+)$/.test(value))) {
+        throw new McpError('oauth_not_configured', 503)
+      }
+      return authorizeChooser(request, { issuer: env.MCP_OAUTH_ISSUER, clientId, callbacks, resource: canonical.href })
+    }
     if (url.pathname === '/.well-known/openai-apps-challenge') {
       if (request.method !== 'GET' || !/^[A-Za-z0-9_-]{20,200}$/.test(env.MCP_DIRECTORY_CHALLENGE || ''))
         return new Response('Not found', { status: 404, headers })
