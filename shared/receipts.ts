@@ -1,5 +1,6 @@
 export type ReceiptData = {
   supplier: string
+  nestwisePaidReference?: string
   date: string
   currency: string
   items: { description: string; partNumber: string; amountCents: number | null; quantity?: number | null; usedQuantity?: number }[]
@@ -12,6 +13,7 @@ export type ReceiptData = {
 
 export type ReceiptRecord = {
   inventory_usage_id?: string | null
+  is_manual?: boolean
   id: string
   attachment_id: string
   status: 'processing' | 'draft' | 'confirmed' | 'voided' | 'failed'
