@@ -656,6 +656,52 @@ test('bounded review rotation lets a late Zelle pass 34 blocked heads without ch
  }finally{await db.close();}
 });
 
+test('paid manual parts append once after Done; unmarked manual and inventory entries stay non-cash',async()=>{
+ const db=await fixture();
+ try{
+  const migration=async name=>db.exec(await readFile(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  await db.exec("alter table parts_receipts add column inventory_usage_id uuid;alter table parts_receipts add column attachment_id text;alter table parts_receipts add column confirmed_by text");
+  for(const name of ['2026-11-04_nestwise_income_policy.sql','2026-11-05_nestwise_received_payments.sql','2026-11-29_nestwise_unpaid_cancellation.sql','2026-11-29_nestwise_recorded_payment_reversal.sql','2026-12-02_manual_part_costs.sql','2026-12-04_nestwise_attested_entry_errors.sql','2026-12-05_nestwise_fair_review_rotation.sql']) await migration(name);
+  await db.exec(`update nestwise_integration.configuration set capture_enabled=true,done_or_parts_enabled=true;
+    insert into jobs(id) values('late-paid'),('second'),('promote');
+    update jobs set status='complete' where id='late-paid';
+    insert into parts_receipts(id,job_id,status,content_hash,data) values
+      ('old-non-cash','late-paid','confirmed','manual:old-non-cash','{"currency":"USD","expenseCents":1900}'),
+      ('legacy-receipt','promote','confirmed','manual:legacy-receipt','{"currency":"USD","expenseCents":3300,"totalCents":3300}');`);
+  const process=async()=>{for(let i=0;i<4;i++)await db.query('select nestwise_integration.process_changes(20)');};
+  const events=async job=>(await db.query('select body::jsonb as body from nestwise_integration.outbox where job_id=$1 order by order_revision',[job])).rows.map(r=>r.body);
+  await process();
+  assert.deepEqual((await events('late-paid')).map(e=>e.type),['job.financials_finalized']);
+  await migration('2026-12-07_nestwise_paid_manual_parts.sql');
+  await process();
+  assert.deepEqual(await events('promote'),[],'migration does not backfill historical entries');
+  const paid={currency:'USD',expenseCents:10659,totalCents:10659,supplier:'ABC  Supply',date:'2026-12-07',nestwisePaidReference:'Invoice X'};
+  const add=(id,job,data)=>db.query('select id from public.crm_add_manual_part_cost($1,$2,$3,$4,$5)',[id,job,'',JSON.stringify(data),'owner']);
+  assert.equal((await add('paid-after-done','late-paid',paid)).rows.length,1);
+  assert.equal((await add('paid-after-done','late-paid',paid)).rows.length,0,'same request retries without a duplicate');
+  await assert.rejects(add('another-row','second',{...paid,supplier:'abc supply',nestwisePaidReference:'  INVOICE   X '}),/crm_paid_manual_part_document/);
+  await add('cost-only','late-paid',{...paid,nestwisePaidReference:undefined});
+  await db.exec(`insert into parts_receipts(id,job_id,status,content_hash,data,inventory_usage_id)
+    values('stock-usage','late-paid','confirmed','inventory:usage','{"currency":"USD","expenseCents":1000,"totalCents":1000,"date":"2026-12-07"}','11000000-0000-4000-8000-000000000017');`);
+  await process();
+  const expected=await events('late-paid');
+  assert.deepEqual(expected.map(e=>e.type),['job.financials_finalized','job.part_cost_recorded']);
+  assert.deepEqual(expected.map(e=>e.order_revision),[1,2]);
+  assert.equal(expected[1].source_fact_id,'receipt:paid-after-done');
+  assert.equal(expected[1].amount_cents,10659);
+  assert.equal(expected[1].paid_at,'2026-12-07T00:00:00.000Z');
+  assert.equal(expected[1].settlement,'paid');
+  assert.ok(!JSON.stringify(expected).includes('ABC'));
+  const data={...paid,expenseCents:3300,totalCents:3300,nestwisePaidReference:'Invoice Y'};
+  await db.query("update public.parts_receipts set data=$1::jsonb where id='legacy-receipt' and job_id='promote'",[JSON.stringify(data)]);
+  await process();
+  assert.deepEqual((await events('promote')).map(e=>[e.type,e.amount_cents]),[['job.part_cost_recorded',3300]]);
+  assert.equal((await db.query("select count(*)::int n from public.parts_receipts where job_id='promote'")).rows[0].n,1);
+  await process();
+  assert.deepEqual(await events('late-paid'),expected);
+ }finally{await db.close();}
+});
+
 test('operator retry preserves event identity, is idempotent and cannot bypass financial review',async()=>{
  const db=await fixture();
  try{
