@@ -2,18 +2,24 @@
 .booking-content:has(> .booking-methods) { display: grid; align-content: center; }
 .booking-methods { width: calc(100% - 32px); max-width: 960px; margin: 24px auto; }
 .booking-voice-stage h1 { font-size: 28px; line-height: 1.4; letter-spacing: 0; margin: 16px 0 40px; text-align: center; }
-.booking-method-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
-.booking-method-card { display: grid; grid-template-rows: 88px auto 1fr auto; justify-items: center; gap: 20px; padding: 36px; border: 1px solid #d4e0e8; border-radius: 24px; background: #fff; color: #122633; text-align: center; cursor: pointer; min-width: 0; box-shadow: 0 8px 28px #12324f0b; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+.booking-method-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.booking-method-card { display: grid; grid-template-rows: 88px auto 1fr auto; justify-items: center; gap: 20px; padding: clamp(18px, 2vw, 28px); border: 1px solid #d4e0e8; border-radius: 24px; background: #fff; color: #122633; text-align: center; cursor: pointer; min-width: 0; box-shadow: 0 8px 28px #12324f0b; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
 .booking-method-card:hover:not(:disabled) { transform: translateY(-3px); border-color: #8aa9c1; box-shadow: 0 12px 32px #12324f18; }
 .booking-method-card:focus-visible { outline: 3px solid #084991; outline-offset: 4px; }
 .booking-method-card:disabled { opacity: .6; cursor: wait; }
 .booking-method-icon { display: grid; place-items: center; width: 88px; height: 88px; border-radius: 22px; background: #fff4c3; color: #123754; }
-.booking-method-card:last-child .booking-method-icon { background: #eaf2fb; color: #084991; }
-.booking-method-card > strong { font-size: 24px; line-height: 1.4; letter-spacing: 0; }
+.booking-method-card--online .booking-method-icon { background: #eaf2fb; color: #084991; }
+.booking-method-card--chatgpt { color: #122633; text-decoration: none; }
+.booking-method-card--chatgpt .booking-method-icon { background: #eef5fb; }
+.booking-chatgpt-icon { position: relative; display: block; width: 65px; height: 46px; }
+.booking-chatgpt-icon > img { display: block; border-radius: 50%; }
+.booking-chatgpt-icon > .booking-chatgpt-mark { position: absolute; right: 0; bottom: -2px; box-sizing: border-box; padding: 1px; border: 1px solid #c8deee; background: #fff; }
+.booking-method-card > strong { font-size: 22px; line-height: 1.4; letter-spacing: 0; }
 .booking-method-description { max-width: 340px; color: #526776; font-size: 14px; line-height: 1.8; }
-.booking-method-cta { box-sizing: border-box; width: 100%; min-height: 56px; display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 8px; padding: 14px 16px; border-radius: 10px; background: #ffd11f; color: #123754; font-weight: 600; font-size: 14px; line-height: 1.5; }
+.booking-method-cta { box-sizing: border-box; width: 100%; min-height: 66px; display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 8px; padding: 14px 16px; border-radius: 10px; background: #ffd11f; color: #123754; font-weight: 600; font-size: 14px; line-height: 1.5; }
 .booking-method-cta svg { flex-shrink: 0; }
-.booking-method-card:last-child .booking-method-cta { background: #1d3f76; color: #fff; }
+.booking-method-card--online .booking-method-cta { background: #1d3f76; color: #fff; }
+.booking-method-card--chatgpt .booking-method-cta { background: #ffd11f; color: #123754; }
 .booking-method-nav { width: calc(100% - 32px); max-width: 960px; margin: 40px auto 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .booking-method-nav button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 12px 0; color: inherit; cursor: pointer; }
 .booking-method-nav button:disabled { opacity: .45; cursor: not-allowed; }
@@ -32,17 +38,22 @@
 .booking-voice-stage .voice-panel footer { justify-content: center; gap: 24px; }
 .booking-method-card, .booking-method-nav button { font-family: inherit; color: #122633; }
 .booking-flow[hidden], .voice-booking[hidden], .booking-voice-stage[hidden] { display: none !important; }
+@media (max-width: 700px) {
+  .booking-method-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
 @media (max-width: 600px) {
   .booking-content:has(> .booking-methods) { align-content: start; }
   .booking-method-nav[data-method="online"] { display: none; }
   .booking-methods { margin-block: 16px; }
-  .booking-method-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .booking-voice-stage h1 { font-size: 24px; }
   .booking-method-card { padding: 20px; gap: 12px; grid-template-rows: 64px auto 1fr auto; border-radius: 20px; }
   .booking-method-icon { width: 64px; height: 64px; border-radius: 16px; }
   .booking-method-icon svg { width: 36px; height: 36px; }
+  .booking-chatgpt-icon { width: 56px; height: 40px; }
+  .booking-chatgpt-icon > img:first-child { width: 40px; height: 40px; }
+  .booking-chatgpt-icon > .booking-chatgpt-mark { width: 21px; height: 21px; }
   .booking-method-card > strong { font-size: 22px; }
-  .booking-method-cta { font-size: 13px; padding-inline: 10px; }
+  .booking-method-cta { min-height: 56px; font-size: 13px; padding-inline: 10px; }
   .booking-method-nav { font-size: 13px; }
   .booking-voice-stage .voice-panel { padding: 16px 8px; }
 }
