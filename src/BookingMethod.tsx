@@ -98,12 +98,23 @@ export function BookingMethodChooser({ method, onChange, locked }: {
           <span className="booking-method-description">Just speak to our assistant. No typing required.</span>
           <span className="booking-method-cta">{loading ? 'Opening…' : 'Start Voice Booking'}<ArrowRight size={19} aria-hidden="true" /></span>
         </button>
-        <button type="button" className="booking-method-card" onClick={() => onChange('online')} disabled={loading || locked}>
+        <button type="button" className="booking-method-card booking-method-card--online" onClick={() => onChange('online')} disabled={loading || locked}>
           <span className="booking-method-icon"><CalendarDays size={48} strokeWidth={1.6} aria-hidden="true" /></span>
           <strong>Book Online</strong>
           <span className="booking-method-description">Choose your appliance and fill out a quick form.</span>
           <span className="booking-method-cta">Continue Online<ArrowRight size={19} aria-hidden="true" /></span>
         </button>
+        <a className="booking-method-card booking-method-card--chatgpt" href="https://chatgpt.com/plugins/plugin_asdk_app_6b04a7995c2481918206f204078bdfc2">
+          <span className="booking-method-icon" aria-hidden="true">
+            <span className="booking-chatgpt-icon">
+              <img src="/booking-brand/alex-chatgpt-app-icon.png" width="46" height="46" alt="" />
+              <img className="booking-chatgpt-mark" src="/booking-brand/openai-blossom-black.svg" width="24" height="24" alt="" />
+            </span>
+          </span>
+          <strong>Book in ChatGPT</strong>
+          <span className="booking-method-description">Describe the issue and see available times.</span>
+          <span className="booking-method-cta">Continue in ChatGPT<ArrowRight size={19} aria-hidden="true" /></span>
+        </a>
       </div>
     </section>}
     <section className="booking-voice-stage" hidden={method !== 'voice'}><h1>Book by Voice</h1>{active && <button type="button" className="booking-view-order" onClick={() => document.querySelector<HTMLButtonElement>('.voice-launch')?.click()}>View booking order</button>}<div ref={voiceHost} className="booking-voice-host" /></section>
