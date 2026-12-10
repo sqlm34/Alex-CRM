@@ -2,6 +2,9 @@
 -- No business records are changed by the migration; the normal dispatcher applies the rule.
 DO $guarded_migration$
 BEGIN
+ IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='nestwise_integration.process_changes(integer)'::regprocedure) = '9f406f3a11a789d2fd9b4d42b2d22aec' THEN
+  RETURN;
+ END IF;
  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='nestwise_integration.process_changes(integer)'::regprocedure) <> '48202d27c2c42ee3e682a5260adfdc42' THEN
   RAISE EXCEPTION 'Unexpected Nestwise processor source; review migration against current source';
  END IF;
