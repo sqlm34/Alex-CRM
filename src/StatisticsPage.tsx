@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
-import { fetchStatistics, fetchOrdersWithoutReceipts, fetchStatisticsOrders, fetchStatisticsPartPurchases, type MissingReceiptOrder, type StatisticsPartPurchase } from './api'
+import { fetchStatistics, fetchOrdersWithoutReceipts, fetchStatisticsOrders, fetchStatisticsPartPurchases, fetchClosedOrderProfit, type ClosedOrderProfit, type MissingReceiptOrder, type StatisticsPartPurchase } from './api'
 import { savedSourceSeries, type MonthlyStatistics, type AcquisitionStatistics, type OrderStatusStatistics, type StatisticsView, type StatisticsOrderFilter } from './statistics'
 import './StatisticsPage.css'
 
@@ -47,6 +47,7 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
   const [orderStatuses, setOrderStatuses] = useState<OrderStatusStatistics[]>([])
   const [statusOrders, setStatusOrders] = useState<{ key: string; orders?: MissingReceiptOrder[]; error?: string } | null>(null)
   const [openError, setOpenError] = useState('')
+  const [profit, setProfit] = useState<{ key: string; report?: ClosedOrderProfit; error?: string } | null>(null)
   const [reports, setReports] = useState<MonthlyStatistics[] | null>(null)
   const [cashReporting, setCashReporting] = useState(false)
   const [acquisition, setAcquisition] = useState<AcquisitionStatistics | null>(null)
@@ -54,6 +55,15 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
   const [revision, setRevision] = useState(0)
   const missingKey = `${month}:${revision}`
   const statusKey = `${month}:${view.orderStatus}:${revision}`
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchClosedOrderProfit(month, token, controller.signal).then(report => {
+      if (!controller.signal.aborted) setProfit({ key: missingKey, report })
+    }).catch(e => {
+      if (!controller.signal.aborted) setProfit({ key: missingKey, error: e.message })
+    })
+    return () => controller.abort()
+  }, [month, token, missingKey])
   const openingLock = useRef(false)
   const openOrder = (id: string) => {
     if (openingLock.current) return
@@ -191,5 +201,28 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
         </> : null}</> : <p role="status">Payment-date totals are not available for this month. Refresh after the reporting update.</p>}
       </section>
     </> : null}
+    <section aria-label="Profit on closed orders"><h3>Profit on closed orders</h3>
+      <p className="statistics-basis">By recorded Done date, Indianapolis time. Current payments after recorded refunds minus confirmed parts costs (including stock used). Before other expenses and fees.</p>
+      {profit?.key !== missingKey ? <p role="status">Loading closed-order profit...</p> : profit.error ? <p role="alert">{profit.error}. Refresh to retry.</p> : profit.report ? <>
+        <dl className="statistics-income">
+          <div><dt>Closed orders</dt><dd>{profit.report.orders.length}</dd></div>
+          <div><dt>Invoice totals</dt><dd>{money(profit.report.totals.invoiceCents)}</dd></div>
+          <div><dt>Received after refunds</dt><dd>{money(profit.report.totals.receivedCents)}</dd></div>
+          <div><dt>Parts cost</dt><dd>{money(profit.report.totals.partsCents)}</dd></div>
+          <div className="statistics-net"><dt>Profit after parts</dt><dd>{money(profit.report.totals.profitCents)}</dd></div>
+        </dl>
+        {profit.report.orders.length ? <details className="statistics-missing-orders">
+          <summary>View closed orders</summary>
+          {openError && <p role="alert">{openError}</p>}
+          {profit.report.orders.map(order => <button type="button" className="statistics-missing-order" key={order.id} disabled={!!opening}
+            onClick={() => openOrder(order.id)}>
+            <strong>ORDER# {orderNumbers.get(order.id) || order.id} · {order.customer}</strong>
+            <span>Done {order.doneOn} · Invoice {money(order.invoiceCents)} · Received {money(order.receivedCents)}</span>
+            <span>Parts {money(order.partsCents)} · Profit {money(order.profitCents)}{order.noRecordedParts ? ' · No confirmed parts costs' : ''}</span>
+          </button>)}
+        </details> : <p>No orders with a recorded Done date in this month.</p>}
+        <p className="statistics-basis">Older orders without a recorded Done date are not included. Confirmed costs added later update this report, but do not create new payments.</p>
+      </> : null}
+    </section>
   </main>
 }
