@@ -154,3 +154,37 @@ test('a purely administrative cancellation before the first verified receipt doe
   assert.equal((await db.query("select count(*)::int n from nestwise_integration.policy_resolutions where resolution='unpaid_cancel_no_event'")).rows[0].n,2);
  }finally{await db.close();}
 });
+
+test('month boundary: parts advance and paid purchase stay in prior month; labor stays in its payment month', async () => {
+ const db = await fixture(true);
+ try {
+  await db.exec(`
+   insert into jobs(id,status) values('month-boundary','scheduled');
+   update nestwise_integration.configuration set capture_enabled=true,done_or_parts_enabled=true;
+   insert into offline_payments(id,job_id,amount_cents,payment_date,status,method)
+    values('88000000-0000-4000-8000-000000000201','month-boundary',15000,'2026-11-30','succeeded','zelle');
+   insert into parts_receipts(id,job_id,status,content_hash,data)
+    values('month-receipt','month-boundary','confirmed',repeat('c',64),
+      '{"date":"2026-11-30","currency":"USD","totalCents":10000,"expenseCents":10000}');
+  `);
+  await drain(db);
+  const facts = async () => (await db.query(`select body::jsonb->>'type' type,
+    (body::jsonb->>'amount_cents')::int cents, left(body::jsonb->>'paid_at',10) paid_on
+    from nestwise_integration.outbox where job_id='month-boundary'
+    and body::jsonb->>'type' in ('job.payment_recorded','job.part_cost_recorded')
+    order by paid_on, type, cents`)).rows;
+  const november = [
+    {type:'job.part_cost_recorded', cents:10000, paid_on:'2026-11-30'},
+    {type:'job.payment_recorded', cents:15000, paid_on:'2026-11-30'}
+  ];
+  assert.deepEqual(await facts(), november);
+  await db.exec(`
+   update jobs set status='complete' where id='month-boundary';
+   insert into offline_payments(id,job_id,amount_cents,payment_date,status,method)
+    values('88000000-0000-4000-8000-000000000202','month-boundary',20000,'2026-12-02','succeeded','zelle');
+  `);
+  await drain(db);
+  await drain(db);
+  assert.deepEqual(await facts(), [...november, {type:'job.payment_recorded', cents:20000, paid_on:'2026-12-02'}]);
+ } finally { await db.close(); }
+});

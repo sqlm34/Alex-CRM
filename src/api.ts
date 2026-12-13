@@ -304,6 +304,22 @@ export async function fetchStatistics(token?: string, signal?: AbortSignal): Pro
   return response.json()
 }
 
+export type ClosedProfitAmounts = { invoiceCents: number; receivedCents: number; partsCents: number; profitCents: number }
+export type ClosedOrderProfit = {
+  month: string; totals: ClosedProfitAmounts;
+  orders: (ClosedProfitAmounts & { id: string; customer: string; doneOn: string; noRecordedParts: boolean })[];
+}
+export async function fetchClosedOrderProfit(month: string, token?: string, signal?: AbortSignal): Promise<ClosedOrderProfit> {
+  if (!apiUrl || !token) throw new Error('Please sign in to view closed-order profit')
+  const response = await fetch(`${apiUrl}/api/statistics/closed-order-profit?month=${encodeURIComponent(month)}`, {
+    cache: 'no-store', headers: authHeaders(token), signal,
+  })
+  if (!response.ok) throw await parseApiError(response, 'Unable to load closed-order profit')
+  const data = await response.json()
+  if (data?.month !== month || !data.totals || !Array.isArray(data.orders)) throw new Error('Closed-order profit is unavailable')
+  return data
+}
+
 export type MissingReceiptOrder = { id: string; customer: string; appliance: string; service_date: string; status: string }
 export type StatisticsPartPurchase = {
   id: string; jobId: string | null; date: string; supplier: string; countedCents: number; receiptCents: number | null;

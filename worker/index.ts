@@ -25,6 +25,7 @@ import type { PartsService } from './parts/connectors'
 import type { SupplierSecrets } from './parts/supplierAuth'
 import { ensureReceiptTables, restoreReceipt } from './receiptStorage'
 import { readStatistics, readOrdersWithoutReceipts, readStatisticsOrders, readStatisticsPartPurchases } from './statisticsStorage'
+import { readClosedOrderProfit } from './closedOrderProfit'
 import { validateReceipt } from '../shared/receipts'
 import { manualPartExpense } from '../shared/manualPartExpense'
 import { parseServiceWindows, serviceWindowsOverlap } from '../shared/serviceWindows'
@@ -1053,6 +1054,15 @@ export default {
           [item.name, item.description, item.category, item.unit_price_cents, item.taxable, item.active, existing[0].id],
         )
         return json(normalizePriceBookItemForResponse(rows[0] as PriceBookItemPayload), request, env)
+      }
+
+      if (url.pathname === '/api/statistics/closed-order-profit' && request.method === 'GET') {
+        const sql = getSql(env)
+        const user = await requireAuth(request, sql)
+        requireOwner(user)
+        const month = url.searchParams.get('month') || ''
+        if (!/^(19|20|21)\d{2}-(0[1-9]|1[0-2])$/.test(month)) return json({ error: 'Invalid statistics month' }, request, env, 400)
+        return json(await readClosedOrderProfit(sql, month), request, env)
       }
 
       if (['/api/statistics', '/api/statistics/missing-receipts', '/api/statistics/orders', '/api/statistics/part-purchases'].includes(url.pathname) && request.method === 'GET') {
