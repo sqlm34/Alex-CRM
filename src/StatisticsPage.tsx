@@ -218,7 +218,11 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
             onClick={() => openOrder(order.id)}>
             <strong>ORDER# {orderNumbers.get(order.id) || order.id} · {order.customer}</strong>
             <span>Done {order.doneOn} · Invoice {money(order.invoiceCents)} · Received {money(order.receivedCents)}</span>
-            <span>Parts {money(order.partsCents)} · Profit {money(order.profitCents)}{order.noRecordedParts ? ' · No confirmed parts costs' : ''}</span>
+            <span>Parts {money(order.partsCents)} · <strong style={{
+              display: 'inline-block', whiteSpace: 'nowrap', borderRadius: 6, padding: '2px 6px', fontWeight: 750,
+              color: order.profitCents < 0 ? '#8b2343' : order.profitCents > 0 ? '#126147' : '#454f59',
+              backgroundColor: order.profitCents < 0 ? '#fdebf1' : order.profitCents > 0 ? '#e0f4ea' : '#eef1f4',
+            }}>Profit {money(order.profitCents)}</strong>{order.noRecordedParts ? ' · No confirmed parts costs' : ''}</span>
           </button>)}
         </details> : <p>No orders with a recorded Done date in this month.</p>}
         <p className="statistics-basis">Older orders without a recorded Done date are not included. Confirmed costs added later update this report, but do not create new payments.</p>
