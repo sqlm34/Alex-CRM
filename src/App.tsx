@@ -161,6 +161,7 @@ type Toast = {
 }
 
 const jobsPollIntervalMs = 30000
+const availabilityBlocksPollIntervalMs = 10000
 const authHeartbeatIntervalMs = 30000
 const approvedUsersPollIntervalMs = 60000
 const bookingAvailabilityPollIntervalMs = 30000
@@ -841,20 +842,68 @@ function App() {
     }
   }, [authToken])
 
-  const loadAvailabilityBlocks = useCallback(() => {
-    if (!authToken || !canAssignTechnicians) {
-      setAvailabilityBlocks([])
-      return
+  const availabilityRequestRef = useRef<AbortController | null>(null)
+  const loadAvailabilityBlocks = useCallback(async ({ force = false } = {}) => {
+    if (!authToken || !canAssignTechnicians) return
+    if (availabilityRequestRef.current) {
+      if (!force) return
+      availabilityRequestRef.current.abort()
     }
 
-    void fetchAvailabilityBlocks(authToken)
-      .then((blocks) => setAvailabilityBlocks(blocks))
-      .catch(() => undefined)
+    const controller = new AbortController()
+    availabilityRequestRef.current = controller
+    try {
+      const blocks = await fetchAvailabilityBlocks(authToken, controller.signal)
+      if (!controller.signal.aborted) setAvailabilityBlocks(blocks)
+    } catch (error) {
+      if (!controller.signal.aborted) throw error
+    } finally {
+      if (availabilityRequestRef.current === controller) availabilityRequestRef.current = null
+    }
   }, [authToken, canAssignTechnicians])
 
   useEffect(() => {
-    loadAvailabilityBlocks()
-  }, [loadAvailabilityBlocks])
+    setAvailabilityBlocks([])
+    return () => {
+      availabilityRequestRef.current?.abort()
+      availabilityRequestRef.current = null
+    }
+  }, [authToken, canAssignTechnicians])
+
+  useEffect(() => {
+    if (!authToken || !canAssignTechnicians || (page !== 'schedule' && !timeOffOpen)) return
+
+    let disposed = false
+    let appStateListener: { remove: () => Promise<void> } | undefined
+    const refreshIfVisible = () => {
+      if (!disposed && document.visibilityState !== 'hidden') {
+        void loadAvailabilityBlocks().catch(() => undefined)
+      }
+    }
+
+    refreshIfVisible()
+    const timer = window.setInterval(refreshIfVisible, availabilityBlocksPollIntervalMs)
+    document.addEventListener('visibilitychange', refreshIfVisible)
+    window.addEventListener('focus', refreshIfVisible)
+    window.addEventListener('online', refreshIfVisible)
+    if (Capacitor.isNativePlatform()) {
+      void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) refreshIfVisible()
+      }).then((listener) => {
+        if (disposed) void listener.remove()
+        else appStateListener = listener
+      }).catch(() => undefined)
+    }
+
+    return () => {
+      disposed = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshIfVisible)
+      window.removeEventListener('focus', refreshIfVisible)
+      window.removeEventListener('online', refreshIfVisible)
+      void appStateListener?.remove()
+    }
+  }, [authToken, canAssignTechnicians, loadAvailabilityBlocks, page, timeOffOpen])
 
   const markOffline = useCallback((token?: string, options: { beacon?: boolean } = {}) => {
     if (!token || !isApiConfigured) return
@@ -1754,7 +1803,7 @@ function App() {
   const saveTimeOff = (date: string, allDay: boolean, windows: string[], reason: string) => {
     void saveAvailabilityBlock({ blocked_date: date, all_day: allDay, service_windows: windows, reason }, authToken)
       .then(() => {
-        loadAvailabilityBlocks()
+        void loadAvailabilityBlocks({ force: true }).catch(() => undefined)
         setTimeOffOpen(false)
         showToast({
           type: 'success',
@@ -1775,6 +1824,7 @@ function App() {
     void deleteAvailabilityBlock(id, authToken)
       .then(() => {
         setAvailabilityBlocks((current) => current.filter((block) => block.id !== id))
+        void loadAvailabilityBlocks({ force: true }).catch(() => undefined)
         showToast({
           type: 'success',
           message: 'Time off removed',
@@ -2085,7 +2135,7 @@ function App() {
   return (
     <main className="app-shell">
       <PullToRefresh onRefresh={async () => {
-        await syncJobs()
+        await Promise.all([syncJobs(), loadAvailabilityBlocks({ force: true })])
         if (page === 'job' && activeId && !dirtyJobIdsRef.current.has(activeId)) {
           const row = await fetchJobFromApi(activeId, authToken)
           if (row && !dirtyJobIdsRef.current.has(activeId)) {
