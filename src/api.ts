@@ -770,11 +770,12 @@ export function uploadAttachmentFile(
   })
 }
 
-export async function fetchAvailabilityBlocks(token?: string) {
+export async function fetchAvailabilityBlocks(token?: string, signal?: AbortSignal) {
   if (!apiUrl || !token) return []
 
   const response = await fetch(`${apiUrl}/api/availability-blocks`, {
     cache: 'no-store',
+    signal,
     headers: authHeaders(token),
   })
 
