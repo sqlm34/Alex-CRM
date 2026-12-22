@@ -4289,7 +4289,7 @@ function JobDetails({
 
   const openPaymentDialog = () => {
     if (!detailsReady) return
-    setPaymentAmount(balance > 0 ? balance.toFixed(2) : '')
+    setPaymentAmount('')
     setPaymentMethod('cash')
     setPaymentDate(formatLocalDate())
     setPaymentReference('')
