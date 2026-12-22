@@ -11,7 +11,7 @@ export function TapPaymentDialog({ totalCents, paidCents, balanceCents, items, o
   onCancel: () => void
   onCollect: (amount: number) => void
 }) {
-  const [amount, setAmount] = useState((balanceCents / 100).toFixed(2))
+  const [amount, setAmount] = useState('')
   const submitted = useRef(false)
   const cents = /^\d+(\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : NaN
   const valid = Number.isSafeInteger(cents) && cents >= 50 && cents <= balanceCents
@@ -26,7 +26,7 @@ export function TapPaymentDialog({ totalCents, paidCents, balanceCents, items, o
       }}>
         <h3 id="tap-payment-title">Tap to Pay</h3>
         <PaymentAmountFields totalCents={totalCents} paidCents={paidCents} balanceCents={balanceCents} items={items} amount={amount} onAmountChange={setAmount} />
-        {!valid ? <p role="alert" className="form-error">Enter $0.50 or more, up to {money(balanceCents)}.</p> : null}
+        {!valid && amount ? <p role="alert" className="form-error">Enter $0.50 or more, up to {money(balanceCents)}.</p> : null}
         <div className="modal-actions"><button type="button" className="back-button" onClick={onCancel}>Cancel</button><button type="submit" className="primary-action" disabled={!valid}>Tap to Pay {valid ? money(cents) : ''}</button></div>
       </form>
     </div>, document.body,
