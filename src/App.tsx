@@ -65,7 +65,8 @@ import { jobSourceLabel, currentBookingSource, normalizeBookingSource, type Book
 import { bookingReferrerWithoutGoogleToken, prepareGoogleActionsAttribution } from './googleActionsAttribution'
 import { capturePublicGoogleActionsAttribution } from './api'
 import { FinanceItemsPanel } from './FinanceItemsPanel'
-import { OnlinePaymentLink } from './OnlinePaymentLink'
+import { InvoiceLinkStatus, InvoiceScreen } from './InvoiceScreen'
+import { useStaffInvoice } from './useStaffInvoice'
 import { TapPaymentDialog } from './TapPaymentDialog'
 import { PaymentAmountFields } from './PaymentAmountFields'
 import { compatibleImageBlob, compatibleImageFile } from './heicImages'
@@ -3971,6 +3972,8 @@ function JobDetails({
   const [tapDialogOpen, setTapDialogOpen] = useState(false)
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false)
   const [invoicePreviewOpen, setInvoicePreviewOpen] = useState(false)
+  const [invoiceScreenOpen, setInvoiceScreenOpen] = useState(false)
+  const invoiceBackRef = useRef<(() => boolean) | null>(null)
   const [attachmentPreview, setAttachmentPreview] = useState<ModelPhotoAttachment | null>(null)
   const [remotePreview, setRemotePreview] = useState<{ items: GalleryAttachment[]; index: number } | null>(null)
   const [attachmentsOpen, setAttachmentsOpen] = useState(false)
@@ -4026,6 +4029,12 @@ function JobDetails({
   const [lastConfirmedSnapshot, setLastConfirmedSnapshot] = useState<JobEditableDraft>(() => jobEditableDraft(activeJob))
   const financeItems = activeJob.financeItems.length ? activeJob.financeItems : activeJob.invoice > 0 ? defaultFinanceItems(activeJob.invoice) : []
   const financeSummary = calculateFinanceSummary(financeItems, activeJob.payments, activeJob.invoice)
+  const staffInvoice = useStaffInvoice(
+    activeJob.id,
+    authToken,
+    activeJob.payments.map((payment) => payment.paymentIntentId || '').filter(Boolean).join(' '),
+    () => onRetryDetails(activeJob.id),
+  )
   const total = centsToMoney(financeSummary.totalCents)
   const paidTotal = centsToMoney(financeSummary.paidCents)
   const balance = centsToMoney(financeSummary.balanceCents)
@@ -4216,6 +4225,10 @@ function JobDetails({
         return closePriceBookEditor()
       }
       if (itemFlowBackRef.current?.()) return true
+      if (invoiceScreenOpen && !invoicePreviewOpen) {
+        if (!invoiceBackRef.current?.()) setInvoiceScreenOpen(false)
+        return true
+      }
       if (partsOpen) {
         setPartsOpen(false)
         return true
@@ -4251,7 +4264,7 @@ function JobDetails({
     })
 
     return () => onRegisterOverlayBack(null)
-  }, [attachmentAction, attachmentMenu, attachmentPreview, attachmentsOpen, partsOpen, closePaymentDialog, closePriceBookEditor, closeVoidPaymentDialog, editDirty, invoicePreviewOpen, onRegisterOverlayBack, paymentDialogOpen, tapDialogOpen, priceBookDraft, remotePreview, scheduleDialogOpen, uploadItems, voidPaymentDraft])
+  }, [attachmentAction, attachmentMenu, attachmentPreview, attachmentsOpen, partsOpen, closePaymentDialog, closePriceBookEditor, closeVoidPaymentDialog, editDirty, invoicePreviewOpen, invoiceScreenOpen, onRegisterOverlayBack, paymentDialogOpen, tapDialogOpen, priceBookDraft, remotePreview, scheduleDialogOpen, uploadItems, voidPaymentDraft])
 
   useEffect(() => {
     const nextSnapshot = jobEditableDraft(activeJob)
@@ -4648,6 +4661,28 @@ function JobDetails({
     )
     : null
 
+  const itemsPanel = (
+    <FinanceItemsPanel
+      key={activeJob.id}
+      items={financeItems}
+      catalog={priceBookItems}
+      loading={priceBookLoading}
+      error={priceBookError}
+      isOwner={isOwner}
+      disabled={!detailsReady}
+      backRef={itemFlowBackRef}
+      catalogEditorOpen={Boolean(priceBookDraft)}
+      normalizeItem={normalizeFinanceItemForSave}
+      onCommit={(items) => onFinanceItemsChange(activeJob.id, items)}
+      onManageCatalog={(item, opener) => openPriceBookEditor(item || emptyPriceBookDraft(), opener)}
+      onArchiveCatalog={onArchivePriceBookItem}
+      summary={{
+        subtotal: financeSummary.subtotalCents, discount: financeSummary.discountCents,
+        tax: financeSummary.taxCents, total: financeSummary.totalCents, due: financeSummary.balanceCents,
+      }}
+    />
+  )
+
   return (
     <div className="details-panel details-page-panel workiz-job-detail">
       {priceBookEditorModal}
@@ -4931,35 +4966,22 @@ function JobDetails({
             </div>
           </div>
 
-          <button className="primary-action wide" type="button" onClick={() => onCreateInvoice(activeJob.id)} disabled={!detailsReady}>
-            <ClipboardList size={18} />
-            Create Invoice
+          <button className="primary-action wide create-invoice" type="button" disabled={!detailsReady} onClick={() => {
+            // Until online payment is switched on, the button keeps saving the invoice totals.
+            if (!staffInvoice.enabled) onCreateInvoice(activeJob.id)
+            else setInvoiceScreenOpen(true)
+          }}>
+            <ClipboardList size={20} />
+            {staffInvoice.dates ? `Open invoice #${orderNumber}` : 'Create Invoice'}
           </button>
+          {staffInvoice.link && !invoiceScreenOpen ? <InvoiceLinkStatus link={staffInvoice.link} /> : null}
           <button className="back-button wide" type="button" onClick={() => setInvoicePreviewOpen(true)} disabled={!detailsReady}>
             <ClipboardList size={18} />
             View invoice
           </button>
           </div>
 
-          <FinanceItemsPanel
-            key={activeJob.id}
-            items={financeItems}
-            catalog={priceBookItems}
-            loading={priceBookLoading}
-            error={priceBookError}
-            isOwner={isOwner}
-            disabled={!detailsReady}
-            backRef={itemFlowBackRef}
-            catalogEditorOpen={Boolean(priceBookDraft)}
-            normalizeItem={normalizeFinanceItemForSave}
-            onCommit={(items) => onFinanceItemsChange(activeJob.id, items)}
-            onManageCatalog={(item, opener) => openPriceBookEditor(item || emptyPriceBookDraft(), opener)}
-            onArchiveCatalog={onArchivePriceBookItem}
-            summary={{
-              subtotal: financeSummary.subtotalCents, discount: financeSummary.discountCents,
-              tax: financeSummary.taxCents, total: financeSummary.totalCents, due: financeSummary.balanceCents,
-            }}
-          />
+          {invoiceScreenOpen ? null : itemsPanel}
 
           <FinanceDisclosure
             open={financeSections.payments}
@@ -4974,21 +4996,6 @@ function JobDetails({
               <CreditCard size={18} />
               {paymentBusy ? 'Processing payment' : `Tap to Pay ${formatMoney(balance)}`}
             </button>
-            {detailsReady ? <OnlinePaymentLink
-              key={activeJob.id}
-              jobId={activeJob.id}
-              token={authToken}
-              customer={activeJob.customer}
-              phone={activeJob.phone}
-              email={activeJob.email || ''}
-              totalCents={financeSummary.totalCents}
-              paidCents={financeSummary.paidCents}
-              balanceCents={financeSummary.balanceCents}
-              items={financeItems.map(item => ({ id: item.id, label: item.label, cents: normalizeFinanceItemForSave(item).lineTotalCents || 0 }))}
-              recordedIntents={activeJob.payments.map(payment => payment.paymentIntentId || '').filter(Boolean).join(' ')}
-              disabled={paymentBusy}
-              onPaid={() => onRetryDetails(activeJob.id)}
-            /> : null}
             <div className="payments-list finance-payments-list">
               {activeJob.payments.length ? (
                 activeJob.payments.map((payment) => (
@@ -5110,6 +5117,23 @@ function JobDetails({
         onCancel={() => setTapDialogOpen(false)}
         onCollect={amount => { setTapDialogOpen(false); onCollectTapToPay(activeJob.id, amount) }}
       /> : null}
+      {invoiceScreenOpen && detailsReady ? <InvoiceScreen
+        invoiceNumber={orderNumber}
+        customer={activeJob.customer}
+        address={activeJob.address}
+        phone={activeJob.phone}
+        email={activeJob.email || ''}
+        totalCents={financeSummary.totalCents}
+        paidCents={financeSummary.paidCents}
+        balanceCents={financeSummary.balanceCents}
+        items={financeItems.map(item => ({ id: item.id, label: item.label, cents: normalizeFinanceItemForSave(item).lineTotalCents || 0 }))}
+        payments={activeJob.payments.map(payment => ({ id: payment.id, amount: formatMoney(payment.amount), method: `${payment.method || 'Payment'}${payment.status === 'voided' ? ' · Voided' : ''}`, date: formatPaymentDate(payment.createdAt) }))}
+        invoice={staffInvoice}
+        backRef={invoiceBackRef}
+        onClose={() => setInvoiceScreenOpen(false)}
+        onPreview={() => setInvoicePreviewOpen(true)}
+        onEmailPaidInvoice={() => onSendInvoice(activeJob.id)}
+      >{itemsPanel}</InvoiceScreen> : null}
       {invoicePreviewOpen ? (
         <InvoicePreview job={activeJob} orderNumber={orderNumber} onClose={() => setInvoicePreviewOpen(false)} />
       ) : null}

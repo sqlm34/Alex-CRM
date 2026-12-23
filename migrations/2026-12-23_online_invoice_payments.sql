@@ -1,6 +1,16 @@
 begin;
 set local lock_timeout = '5s';
 
+-- "Create Invoice" fixes the two dates printed on the invoice of an order.
+create table if not exists public.job_invoices (
+  job_id text primary key references public.jobs(id) on delete cascade,
+  invoice_date date not null,
+  due_date date not null,
+  created_by text references public.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 -- One link opens one invoice. Card data never reaches this database: the card
 -- form belongs to Stripe. Money is recorded through stripe_payment_attempts.
 create table if not exists public.invoice_payment_links (

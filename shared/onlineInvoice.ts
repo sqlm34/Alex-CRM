@@ -22,6 +22,8 @@ export type PublicInvoice = {
   publishableKey?: string
   currency?: string
   invoiceNumber?: string
+  invoiceDate?: string
+  dueDate?: string
   customer?: string
   service?: string
   items?: { label: string; description: string; quantity: number; amountCents: number }[]
@@ -57,6 +59,22 @@ export type InvoicePaymentLink = {
   paymentIntentId?: string
   needsReview?: boolean
   signature?: InvoiceSignature
+}
+
+/** Dates are plain YYYY-MM-DD strings, so no time zone can move them. */
+export type InvoiceDates = { invoiceDate: string; dueDate: string }
+
+export type StaffInvoice = {
+  enabled: boolean
+  /** null until "Create Invoice" is pressed for this order. */
+  dates: InvoiceDates | null
+  link: InvoicePaymentLink | null
+}
+
+export function invoiceDay(value: string) {
+  const date = new Date(`${value}T12:00:00Z`)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 export const usd = (cents: number) =>

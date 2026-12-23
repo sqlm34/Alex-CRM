@@ -1,5 +1,5 @@
 import './pay.css'
-import { minimumOnlineCents, usd, type PublicInvoice } from '../../shared/onlineInvoice'
+import { invoiceDay, minimumOnlineCents, usd, type PublicInvoice } from '../../shared/onlineInvoice'
 import { createSignaturePad } from './signaturePad'
 import { loadStripe, type StripeClient, type StripeElements } from './stripe'
 
@@ -64,7 +64,8 @@ function invoiceCard(invoice: PublicInvoice) {
   return el('section', { class: 'pay-card' },
     el('div', { class: 'pay-heading' },
       el('h1', {}, `Invoice #${invoice.invoiceNumber}`),
-      el('p', {}, [invoice.customer, invoice.service].filter(Boolean).join(' · '))),
+      el('p', {}, [invoice.customer, invoice.service].filter(Boolean).join(' · ')),
+      invoice.dueDate && el('p', {}, `Due ${invoiceDay(invoice.dueDate)}`)),
     el('ul', { class: 'pay-items' }, ...(invoice.items || []).map((item) => el('li', {},
       el('div', {},
         el('strong', {}, item.quantity === 1 ? item.label : `${item.label} × ${item.quantity}`),
@@ -146,7 +147,7 @@ function renderForm(invoice: PublicInvoice, notice: string) {
       amount: due,
       currency: invoice.currency || 'usd',
       allowedPaymentMethodTypes: ['card'],
-      appearance: { theme: 'stripe', variables: { colorPrimary: '#0b6b7d', borderRadius: '10px', fontSizeBase: '16px' } },
+      appearance: { theme: 'stripe', variables: { colorPrimary: '#143a7b', borderRadius: '10px', fontSizeBase: '16px' } },
     })
     const card = elements.create('payment', { layout: 'tabs' })
     card.on('ready', () => { button.disabled = false })

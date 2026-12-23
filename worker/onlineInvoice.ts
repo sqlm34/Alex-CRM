@@ -2,10 +2,12 @@ import {
   minimumOnlineCents,
   normalizeSignature,
   paymentAgreement,
+  type InvoiceDates,
   type InvoicePaymentLink,
   type InvoiceSignature,
   type OnlinePayment,
   type PublicInvoice,
+  type StaffInvoice,
 } from '../shared/onlineInvoice'
 
 // Online card payment for one invoice.
@@ -177,13 +179,34 @@ async function readInvoice(deps: OnlineInvoiceDeps, link: LinkRow) {
   return { attempts, invoice, settled, dueCents, status }
 }
 
+export async function invoiceDates(sql: Sql, jobId: string): Promise<InvoiceDates | null> {
+  const [row] = await rows<{ invoice_date: string; due_date: string }>(
+    sql, 'select invoice_date::text, due_date::text from job_invoices where job_id = $1::text', [jobId])
+  return row ? { invoiceDate: row.invoice_date, dueDate: row.due_date } : null
+}
+
+const validDay = (value: unknown) => typeof value === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(value)
+  && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value)
+
+async function saveInvoiceDates(deps: OnlineInvoiceDeps, jobId: string, userId: string, body: Row) {
+  if (!validDay(body.invoiceDate) || !validDay(body.dueDate)) throw new OnlineInvoiceError('Choose valid invoice dates.', 400)
+  if (String(body.dueDate) < String(body.invoiceDate)) throw new OnlineInvoiceError('The due date cannot be before the invoice date.', 400)
+  await deps.sql.query(
+    `insert into job_invoices (job_id, invoice_date, due_date, created_by) values ($1::text, $2::date, $3::date, $4::text)
+     on conflict (job_id) do update set invoice_date = excluded.invoice_date, due_date = excluded.due_date, updated_at = now()`,
+    [jobId, body.invoiceDate, body.dueDate, userId],
+  )
+}
+
 async function publicInvoice(deps: OnlineInvoiceDeps, link: LinkRow): Promise<PublicInvoice> {
   const { invoice, settled, dueCents, status } = await readInvoice(deps, link)
   // A dead link tells its holder nothing about the order behind it.
   if (['replaced', 'expired', 'canceled'].includes(status)) return { status }
+  const dates = await invoiceDates(deps.sql, link.job_id)
   const base: PublicInvoice = {
     status,
     invoiceNumber: link.invoice_number,
+    ...dates,
     customer: invoice.customer,
     service: invoice.service,
     items: invoice.items,
@@ -451,7 +474,7 @@ async function createLink(
   if (existing && !existing.paid_at) {
     const existingRequest = existing.requested_cents == null ? null : Number(existing.requested_cents)
     const { status } = await readInvoice(deps, existing)
-    if (existingRequest === requested && ['payable', 'processing'].includes(status)) return existing
+    if (existingRequest === requested && ['payable', 'processing'].includes(status)) return
   }
   // The old page must be unable to charge before a new link exists.
   await releaseOnlineAttempts(deps, job.id)
@@ -471,7 +494,6 @@ async function createLink(
     [crypto.randomUUID(), job.id, createToken(), job.invoiceNumber, requested, userId, linkLifetimeDays],
   )
   if (!created) throw new OnlineInvoiceError('Another payment link was created just now. Please try again.', 409)
-  return created
 }
 
 export type StaffContext = {
@@ -481,45 +503,52 @@ export type StaffContext = {
 }
 
 /** Staff routes: the caller has already checked the session and access to the job. */
-export async function staffInvoiceRoute(request: Request, deps: OnlineInvoiceDeps, action: string, context: StaffContext) {
+export async function staffInvoiceRoute(
+  request: Request, deps: OnlineInvoiceDeps, action: string, context: StaffContext,
+): Promise<StaffInvoice & { email?: string }> {
+  const { job, userId } = context
   if (!onlineInvoicesEnabled(deps.env)) {
-    if (request.method === 'GET') return { enabled: false, link: null }
+    if (request.method === 'GET') return { enabled: false, dates: null, link: null }
     throw new OnlineInvoiceError('Online payment is not switched on yet.', 503)
   }
-  if (!action && request.method === 'GET') {
-    const link = await currentLink(deps.sql, context.job.id)
-    return { enabled: true, link: link ? await staffLink(deps, link) : null }
+  let email: string | undefined
+  if (!action && request.method === 'PATCH') {
+    await saveInvoiceDates(deps, job.id, userId, await readBody(request))
+  } else if (!action && request.method === 'POST') {
+    await createLink(deps, job, userId, (await readBody(request)).amountCents)
+  } else if (!action && request.method === 'DELETE') {
+    await turnOffLink(deps, job.id)
+  } else if (action === 'email' && request.method === 'POST') {
+    email = await emailLink(deps, context)
+  } else if (action || request.method !== 'GET') {
+    throw new OnlineInvoiceError('Not found', 404)
   }
-  if (!action && request.method === 'POST') {
-    const body = await readBody(request)
-    const link = await createLink(deps, context.job, context.userId, body.amountCents)
-    return { enabled: true, link: await staffLink(deps, link) }
+  const link = await currentLink(deps.sql, job.id)
+  return { enabled: true, dates: await invoiceDates(deps.sql, job.id), link: link ? await staffLink(deps, link) : null, email }
+}
+
+async function turnOffLink(deps: OnlineInvoiceDeps, jobId: string) {
+  await releaseOnlineAttempts(deps, jobId)
+  if ((await activeAttempts(deps.sql, jobId)).some(isOnline)) {
+    throw new OnlineInvoiceError('The client is paying right now. Try again in a minute.', 409)
   }
-  if (!action && request.method === 'DELETE') {
-    await releaseOnlineAttempts(deps, context.job.id)
-    if ((await activeAttempts(deps.sql, context.job.id)).some(isOnline)) {
-      throw new OnlineInvoiceError('The client is paying right now. Try again in a minute.', 409)
-    }
-    const link = await currentLink(deps.sql, context.job.id)
-    if (link && (await readInvoice(deps, link)).settled) {
-      throw new OnlineInvoiceError('The client has already paid through this link.', 409)
-    }
-    await deps.sql.query(
-      'update invoice_payment_links set revoked_at = now() where job_id = $1::text and revoked_at is null and paid_at is null', [context.job.id])
-    return { enabled: true, link: null }
+  const link = await currentLink(deps.sql, jobId)
+  if (link && (await readInvoice(deps, link)).settled) {
+    throw new OnlineInvoiceError('The client has already paid through this link.', 409)
   }
-  if (action === 'email' && request.method === 'POST') {
-    const link = await currentLink(deps.sql, context.job.id)
-    if (!link) throw new OnlineInvoiceError('Create a payment link first.', 409)
-    const { invoice, dueCents, status } = await readInvoice(deps, link)
-    if (status !== 'payable') throw new OnlineInvoiceError('This payment link can no longer be paid.', 409)
-    const email = await context.sendEmail(
-      { url: invoicePageUrl(deps.env, link.token), dueCents, deposit: dueCents < invoice.balanceCents }, link.invoice_number)
-    const [sent] = await rows<LinkRow>(
-      deps.sql, 'update invoice_payment_links set emailed_at = now() where id = $1::uuid returning *', [link.id])
-    return { enabled: true, link: await staffLink(deps, sent), email }
-  }
-  throw new OnlineInvoiceError('Not found', 404)
+  await deps.sql.query(
+    'update invoice_payment_links set revoked_at = now() where job_id = $1::text and revoked_at is null and paid_at is null', [jobId])
+}
+
+async function emailLink(deps: OnlineInvoiceDeps, context: StaffContext) {
+  const link = await currentLink(deps.sql, context.job.id)
+  if (!link) throw new OnlineInvoiceError('Create a payment link first.', 409)
+  const { invoice, dueCents, status } = await readInvoice(deps, link)
+  if (status !== 'payable') throw new OnlineInvoiceError('This payment link can no longer be paid.', 409)
+  const email = await context.sendEmail(
+    { url: invoicePageUrl(deps.env, link.token), dueCents, deposit: dueCents < invoice.balanceCents }, link.invoice_number)
+  await deps.sql.query('update invoice_payment_links set emailed_at = now() where id = $1::uuid', [link.id])
+  return email
 }
 
 // ---- Background work, called after every payment request and by the cron ----

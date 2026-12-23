@@ -50,6 +50,7 @@ import {
 } from './r2Attachments'
 import {
   finishOnlinePayments,
+  invoiceDates,
   latestInvoiceSignature,
   OnlineInvoiceError,
   onlineInvoicesEnabled,
@@ -61,7 +62,7 @@ import {
   type OnlineInvoiceEnv,
   type OnlinePaymentNotice,
 } from './onlineInvoice'
-import { signatureHeight, usd, type InvoiceSignature } from '../shared/onlineInvoice'
+import { invoiceDay, signatureHeight, usd, type InvoiceDates, type InvoiceSignature } from '../shared/onlineInvoice'
 import { signDownload, verifyDownload, downloadHeaders } from './attachmentDownloads'
 
 type Env = McpEnv & NestwiseEnvironment & GoogleActionsEnv & BookingNotificationEnv & SupplierSecrets & ReceptionistEnv & OnlineInvoiceEnv & {
@@ -1013,6 +1014,13 @@ export default {
         return json(result, request, env)
       }
 
+      if (url.pathname === '/api/stripe/webhook' && request.method === 'POST') {
+        const response = await handleStripeWebhook(request, env)
+        if (response.ok) ctx.waitUntil(settleOnlineInvoices(env))
+        if (response.ok && dispatchAllowed(env)) ctx.waitUntil(safelyDispatchNestwise(getSql(env), env))
+        return response
+      }
+
       const publicInvoiceMatch = url.pathname.match(/^\/api\/public\/invoice\/([^/]+)(?:\/(pay|complete))?$/)
       if (publicInvoiceMatch) {
         const result = await publicInvoiceRoute(request, onlineInvoiceDeps(env), publicInvoiceMatch[1], publicInvoiceMatch[2] || '')
@@ -1031,18 +1039,11 @@ export default {
           userId: user.id,
           sendEmail: async (online, invoiceNumber) => {
             await restoreOfflinePaymentTimes(sql, job)
-            await sendInvoiceEmail(env, job, invoiceNumber, { online })
+            await sendInvoiceEmail(env, job, invoiceNumber, { online, dates: await invoiceDates(sql, job.id) })
             return job.email || ''
           },
         })
         return json(result, request, env)
-      }
-
-      if (url.pathname === '/api/stripe/webhook' && request.method === 'POST') {
-        const response = await handleStripeWebhook(request, env)
-        if (response.ok) ctx.waitUntil(settleOnlineInvoices(env))
-        if (response.ok && dispatchAllowed(env)) ctx.waitUntil(safelyDispatchNestwise(getSql(env), env))
-        return response
       }
 
       if (url.pathname === '/api/price-book' && request.method === 'GET') {
@@ -1314,8 +1315,9 @@ export default {
         const job = await requireJobAccess(sql, user, decodeURIComponent(invoiceEmailMatch[1]))
         await restoreOfflinePaymentTimes(sql, job)
         const invoiceNumber = await invoiceOrderNumber(sql, user, job)
-        const signature = onlineInvoicesEnabled(env) ? await latestInvoiceSignature(sql, job.id) : undefined
-        await sendInvoiceEmail(env, job, invoiceNumber, { signature })
+        await sendInvoiceEmail(env, job, invoiceNumber, onlineInvoicesEnabled(env)
+          ? { signature: await latestInvoiceSignature(sql, job.id), dates: await invoiceDates(sql, job.id) }
+          : {})
         return json({ ok: true, email: job.email }, request, env)
       }
 
@@ -5353,7 +5355,11 @@ async function sendInvoiceEmail(
   env: Env,
   job: JobPayload,
   invoiceNumber?: string,
-  { online, signature }: { online?: { url: string; dueCents: number; deposit: boolean }; signature?: InvoiceSignature } = {},
+  { online, signature, dates }: {
+    online?: { url: string; dueCents: number; deposit: boolean }
+    signature?: InvoiceSignature
+    dates?: InvoiceDates | null
+  } = {},
 ) {
   const to = normalizeEmail(job.email || '')
   if (!to) throw new ApiHttpError('Client email is missing', 400)
@@ -5378,7 +5384,7 @@ async function sendInvoiceEmail(
       attachments: [
         {
           filename: `invoice-${job.id}.pdf`,
-          content: createInvoicePdf(job, invoiceNumber, signature),
+          content: createInvoicePdf(job, invoiceNumber, signature, dates),
         },
       ],
     }),
@@ -5393,7 +5399,7 @@ async function sendInvoiceEmail(
 function onlinePaymentEmailBlock(online: { url: string; dueCents: number; deposit: boolean }) {
   const url = escapeHtml(online.url)
   return `<p>${online.deposit ? `A payment of <strong>${usd(online.dueCents)}</strong> is requested now.` : 'You can pay this invoice online by card.'}</p>`
-    + `<p><a href="${url}" style="display:inline-block;padding:14px 24px;border-radius:8px;background:#0b6b7d;color:#ffffff;font-weight:bold;text-decoration:none">Pay ${usd(online.dueCents)} online</a></p>`
+    + `<p><a href="${url}" style="display:inline-block;padding:14px 24px;border-radius:8px;background:#143a7b;color:#ffffff;font-weight:bold;text-decoration:none">Pay ${usd(online.dueCents)} online</a></p>`
     + `<p style="font-size:13px;color:#555555">Or open this link: <a href="${url}">${url}</a><br>Questions? Call (463) 248-8429.</p>`
 }
 
@@ -5527,7 +5533,7 @@ async function sendPublicBookingEmail(env: Env, job: JobPayload, photos: PublicB
   }
 }
 
-function createInvoicePdf(job: JobPayload, invoiceNumber?: string, signature?: InvoiceSignature) {
+function createInvoicePdf(job: JobPayload, invoiceNumber?: string, signature?: InvoiceSignature, dates?: InvoiceDates | null) {
   const total = invoiceTotal(job)
   const paid = paymentsTotal(job.payments)
   const balance = Math.max(0, total - paid)
@@ -5536,8 +5542,8 @@ function createInvoicePdf(job: JobPayload, invoiceNumber?: string, signature?: I
 
   return buildInvoicePdf({
     invoiceNumber: invoiceNumber || fallbackInvoiceNumber(job.id),
-    invoiceDate: formatInvoiceDateOnly(new Date().toISOString()),
-    dueDate: formatInvoiceDateOnly(job.service_date || new Date().toISOString()),
+    invoiceDate: dates ? invoiceDay(dates.invoiceDate) : formatInvoiceDateOnly(new Date().toISOString()),
+    dueDate: dates ? invoiceDay(dates.dueDate) : formatInvoiceDateOnly(job.service_date || new Date().toISOString()),
     customerName: job.customer,
     customerAddress: job.address,
     customerPhone: job.phone,
@@ -5584,13 +5590,17 @@ function buildInvoicePdf(invoice: InvoicePdfModel) {
   const dark = '0.32'
   const light = '0.90'
   const rows = invoice.items.length ? invoice.items : [{ id: 'service', label: 'Service', amount: invoice.total }]
-  const rowHeight = Math.max(34, Math.min(58, Math.floor(175 / Math.max(rows.length, 1))))
-  const tableTop = 416
+  const roomyRowHeight = Math.max(34, Math.min(58, Math.floor(175 / Math.max(rows.length, 1))))
+  // Two or more items used to push the payment history into the terms below it.
+  const lastPaymentY = 416 - 52 - roomyRowHeight * rows.length - 14 - 104 - 32 - 22 * Math.max(invoice.payments.length - 1, 0)
+  const compact = lastPaymentY < 150
+  const rowHeight = compact ? 34 : roomyRowHeight
+  const tableTop = compact ? 440 : 416
   const headerY = tableTop - 21
   const bodyTop = tableTop - 52
   const tableBottom = bodyTop - rowHeight * rows.length
   const totalsTop = tableBottom - 14
-  const historyTop = Math.max(142, totalsTop - 104)
+  const historyTop = Math.max(142, totalsTop - (compact ? 80 : 104))
 
   const textWidth = (text: string, size: number) => escapePdfText(text).length * size * 0.5
   const drawText = (text: string, x: number, y: number, size = 10, font = 'F1', color = gray, align: 'left' | 'right' | 'center' = 'left') => {
@@ -5681,26 +5691,28 @@ function buildInvoicePdf(invoice: InvoicePdfModel) {
   const paymentRows = invoice.payments.length ? invoice.payments : [{ id: 'none', amount: 0, createdAt: '', method: 'No payments yet' }]
   paymentRows.forEach((payment, index) => {
     const y = historyTop - 32 - index * 22
-    drawText(payment.createdAt ? formatInvoicePaymentDate(payment.createdAt) : '', 305, y, 9, 'F1')
-    drawText(payment.method || 'Payment', 420, y, 9, 'F1')
+    drawText(payment.createdAt ? formatInvoicePaymentDate(payment.createdAt) : '', 292, y, 9, 'F1')
+    drawText(payment.method || 'Payment', 434, y, 9, 'F1')
     drawText(payment.amount ? formatMoney(payment.amount) : '', 550, y, 9, 'F1', gray, 'right')
   })
-  drawLine(398, historyTop - 20, 398, historyTop - 44 - Math.max(paymentRows.length - 1, 0) * 22, 0.5)
+  drawLine(427, historyTop - 20, 427, historyTop - 44 - Math.max(paymentRows.length - 1, 0) * 22, 0.5)
   drawLine(512, historyTop - 20, 512, historyTop - 44 - Math.max(paymentRows.length - 1, 0) * 22, 0.5)
 
   if (invoice.signature) {
-    const scale = 0.2
-    const baseline = historyTop - 82
-    drawText('Signed online by the client', left, historyTop, 10, 'F2')
+    const scale = 0.13
+    const baseline = totalsTop - 50
+    drawText('Signed online by the client', left, totalsTop, 9, 'F2')
     invoice.signature.strokes.forEach((stroke) => {
       const path = stroke.map(([x, y], index) => (
         `${(left + x * scale).toFixed(2)} ${(baseline + (signatureHeight - y) * scale).toFixed(2)} ${index ? 'l' : 'm'}`
       ))
-      content.push(`q ${dark} G 1.2 w 1 J 1 j ${path.join(' ')} S Q`)
+      content.push(`q ${dark} G 1 w 1 J 1 j ${path.join(' ')} S Q`)
     })
-    drawLine(left, baseline, left + 200, baseline, 0.5)
-    drawText(`${invoice.signature.signerName}, ${usd(invoice.signature.amountCents)}`.slice(0, 48), left, baseline - 12, 9, 'F1')
-    drawText(formatInvoicePaymentDate(invoice.signature.signedAt), left, baseline - 23, 8, 'F1')
+    drawLine(left, baseline, left + 190, baseline, 0.5)
+    drawText(
+      `${invoice.signature.signerName.slice(0, 40)}, ${usd(invoice.signature.amountCents)}, ${formatInvoicePaymentDate(invoice.signature.signedAt)}`,
+      left, baseline - 11, 8, 'F1',
+    )
   }
 
   drawText('Terms:', left, 152, 10, 'F2')
@@ -6073,7 +6085,8 @@ async function sendJobPush(
     `select distinct push_tokens.token
      from push_tokens
      join users on users.id = push_tokens.user_id
-     where ($2::text in ('created', 'paid') and users.role = 'owner')
+     where ($2::text = 'created' and users.role = 'owner')
+        or ($2::text = 'paid' and users.role = 'owner')
         or (users.role = 'technician' and push_tokens.user_id = $1::text)`,
     [job.created_by_user_id || '', event],
   )) as Array<{ token: string }>
