@@ -65,6 +65,7 @@ import { jobSourceLabel, currentBookingSource, normalizeBookingSource, type Book
 import { bookingReferrerWithoutGoogleToken, prepareGoogleActionsAttribution } from './googleActionsAttribution'
 import { capturePublicGoogleActionsAttribution } from './api'
 import { FinanceItemsPanel } from './FinanceItemsPanel'
+import { OnlinePaymentLink } from './OnlinePaymentLink'
 import { TapPaymentDialog } from './TapPaymentDialog'
 import { PaymentAmountFields } from './PaymentAmountFields'
 import { compatibleImageBlob, compatibleImageFile } from './heicImages'
@@ -4973,6 +4974,21 @@ function JobDetails({
               <CreditCard size={18} />
               {paymentBusy ? 'Processing payment' : `Tap to Pay ${formatMoney(balance)}`}
             </button>
+            {detailsReady ? <OnlinePaymentLink
+              key={activeJob.id}
+              jobId={activeJob.id}
+              token={authToken}
+              customer={activeJob.customer}
+              phone={activeJob.phone}
+              email={activeJob.email || ''}
+              totalCents={financeSummary.totalCents}
+              paidCents={financeSummary.paidCents}
+              balanceCents={financeSummary.balanceCents}
+              items={financeItems.map(item => ({ id: item.id, label: item.label, cents: normalizeFinanceItemForSave(item).lineTotalCents || 0 }))}
+              recordedIntents={activeJob.payments.map(payment => payment.paymentIntentId || '').filter(Boolean).join(' ')}
+              disabled={paymentBusy}
+              onPaid={() => onRetryDetails(activeJob.id)}
+            /> : null}
             <div className="payments-list finance-payments-list">
               {activeJob.payments.length ? (
                 activeJob.payments.map((payment) => (

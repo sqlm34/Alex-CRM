@@ -1,3 +1,4 @@
+import type { InvoicePaymentLink } from '../shared/onlineInvoice'
 import type { JobListRow, JobRow, PriceBookItemRow } from './supabase'
 
 const apiUrl = import.meta.env.VITE_API_URL as string | undefined
@@ -827,6 +828,27 @@ export async function sendInvoiceEmail(id: string, token?: string) {
 
   return (await response.json()) as { ok: boolean; email: string }
 }
+
+type PaymentLinkResponse = { enabled: boolean; link: InvoicePaymentLink | null }
+
+async function paymentLinkRequest<T extends PaymentLinkResponse>(id: string, token: string | undefined, method: string, action = '', body?: unknown) {
+  if (!apiUrl) throw new Error('API is not configured')
+
+  const response = await fetch(`${apiUrl}/api/jobs/${encodeURIComponent(id)}/payment-link${action}`, {
+    method,
+    cache: 'no-store',
+    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...authHeaders(token) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+  if (!response.ok) throw await parseApiError(response, 'Unable to update the payment link')
+  return (await response.json()) as T
+}
+
+export const fetchPaymentLink = (id: string, token?: string) => paymentLinkRequest(id, token, 'GET')
+export const createPaymentLink = (id: string, amountCents: number | null, token?: string) => paymentLinkRequest(id, token, 'POST', '', { amountCents })
+export const cancelPaymentLink = (id: string, token?: string) => paymentLinkRequest(id, token, 'DELETE')
+export const emailPaymentLink = (id: string, token?: string) => paymentLinkRequest<PaymentLinkResponse & { email: string }>(id, token, 'POST', '/email')
 
 export type StripeTerminalConfig = {
   ready: boolean

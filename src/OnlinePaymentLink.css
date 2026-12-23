@@ -1,0 +1,15 @@
+.online-link { display: grid; gap: 8px; margin: 10px 0; padding: 14px; border: 1px solid #c5d3d5; border-radius: 12px; background: #fff; color: #183c4d; }
+.online-link-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.online-link-heading strong { font-size: 20px; }
+.online-link-status { padding: 4px 10px; border-radius: 999px; background: #fff2d8; color: #6b4700; font-size: 13px; font-weight: 700; }
+.online-link.paid .online-link-status { background: #d9f3e3; color: #14593a; }
+.online-link:is(.expired, .canceled, .replaced, .nothing_due) .online-link-status { background: #e8eef0; color: #41555d; }
+.online-link small, .online-link-hint { color: #4d6670; font-size: 13px; }
+.online-link-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.online-link-actions button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.online-link-signature { margin: 0; }
+.online-link-signature svg { display: block; width: min(100%, 280px); border-bottom: 1px solid #c5d3d5; }
+.online-link-signature path { fill: none; stroke: #10272f; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.online-link-signature figcaption { margin-top: 4px; font-size: 13px; color: #4d6670; }
+.online-link-send { display: grid; gap: 8px; margin-top: 12px; }
+.online-link-send button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; }

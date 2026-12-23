@@ -48,9 +48,23 @@ import {
   publicAttachmentMetadata,
   validateAttachmentSignature,
 } from './r2Attachments'
+import {
+  finishOnlinePayments,
+  latestInvoiceSignature,
+  OnlineInvoiceError,
+  onlineInvoicesEnabled,
+  publicInvoiceRoute,
+  releaseOnlineAttempts,
+  staffInvoiceRoute,
+  type OnlineAttempt,
+  type OnlineInvoiceDeps,
+  type OnlineInvoiceEnv,
+  type OnlinePaymentNotice,
+} from './onlineInvoice'
+import { signatureHeight, usd, type InvoiceSignature } from '../shared/onlineInvoice'
 import { signDownload, verifyDownload, downloadHeaders } from './attachmentDownloads'
 
-type Env = McpEnv & NestwiseEnvironment & GoogleActionsEnv & BookingNotificationEnv & SupplierSecrets & ReceptionistEnv & {
+type Env = McpEnv & NestwiseEnvironment & GoogleActionsEnv & BookingNotificationEnv & SupplierSecrets & ReceptionistEnv & OnlineInvoiceEnv & {
   DATABASE_URL: string
   ALLOWED_ORIGIN?: string
   ATTACHMENTS_BUCKET?: R2Bucket
@@ -212,6 +226,7 @@ type StripePaymentAttemptInput = {
   amountCents: number
   currency: string
   idempotencyKey: string
+  metadata?: Record<string, string>
 }
 
 type StripePaymentIntentResponse = {
@@ -237,6 +252,10 @@ type StripeChargeResponse = {
       brand?: string
       funding?: string
       wallet?: Record<string, unknown> | null
+    }
+    card?: {
+      brand?: string
+      funding?: string
     }
   } | null
 }
@@ -397,6 +416,7 @@ export default {
     if (googleActionsConfig(env)) ctx.waitUntil(safelyProcessGoogleConversions(getSql(env), env))
     if (dispatchAllowed(env))
       ctx.waitUntil(safelyDispatchNestwise(getSql(env), env))
+    ctx.waitUntil(settleOnlineInvoices(env))
   },
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     env = nestwiseEnvironment(env)
@@ -957,6 +977,8 @@ export default {
         await ensureAuthTables(sql, env)
         const user = await requireAuth(request, sql)
         const input = normalizeStripePaymentAttemptInput(payload, env)
+        await requireJobAccess(sql, user, input.jobId)
+        await releaseOnlineAttempts(onlineInvoiceDeps(env), input.jobId)
         const result = await createOrReuseStripePaymentAttempt(sql, env, user, input)
         return json(result, request, env, result.reused ? 200 : 201)
       }
@@ -991,8 +1013,34 @@ export default {
         return json(result, request, env)
       }
 
+      const publicInvoiceMatch = url.pathname.match(/^\/api\/public\/invoice\/([^/]+)(?:\/(pay|complete))?$/)
+      if (publicInvoiceMatch) {
+        const result = await publicInvoiceRoute(request, onlineInvoiceDeps(env), publicInvoiceMatch[1], publicInvoiceMatch[2] || '')
+        if (request.method === 'POST') ctx.waitUntil(settleOnlineInvoices(env))
+        return json(result, request, env)
+      }
+
+      const paymentLinkMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/payment-link(?:\/(email))?$/)
+      if (paymentLinkMatch) {
+        const sql = getSql(env)
+        await ensureAuthTables(sql, env)
+        const user = await requireAuth(request, sql)
+        const job = await requireJobAccess(sql, user, decodeURIComponent(paymentLinkMatch[1]))
+        const result = await staffInvoiceRoute(request, onlineInvoiceDeps(env), paymentLinkMatch[2] || '', {
+          job: { id: job.id, invoiceNumber: await invoiceOrderNumber(sql, user, job) },
+          userId: user.id,
+          sendEmail: async (online, invoiceNumber) => {
+            await restoreOfflinePaymentTimes(sql, job)
+            await sendInvoiceEmail(env, job, invoiceNumber, { online })
+            return job.email || ''
+          },
+        })
+        return json(result, request, env)
+      }
+
       if (url.pathname === '/api/stripe/webhook' && request.method === 'POST') {
         const response = await handleStripeWebhook(request, env)
+        if (response.ok) ctx.waitUntil(settleOnlineInvoices(env))
         if (response.ok && dispatchAllowed(env)) ctx.waitUntil(safelyDispatchNestwise(getSql(env), env))
         return response
       }
@@ -1266,7 +1314,8 @@ export default {
         const job = await requireJobAccess(sql, user, decodeURIComponent(invoiceEmailMatch[1]))
         await restoreOfflinePaymentTimes(sql, job)
         const invoiceNumber = await invoiceOrderNumber(sql, user, job)
-        await sendInvoiceEmail(env, job, invoiceNumber)
+        const signature = onlineInvoicesEnabled(env) ? await latestInvoiceSignature(sql, job.id) : undefined
+        await sendInvoiceEmail(env, job, invoiceNumber, { signature })
         return json({ ok: true, email: job.email }, request, env)
       }
 
@@ -1705,6 +1754,7 @@ export default {
         const user = await requireAuth(request, sql)
         const jobId = decodeURIComponent(offlinePaymentMatch[1])
         const existingJob = await requireJobAccess(sql, user, jobId)
+        await releaseOnlineAttempts(onlineInvoiceDeps(env), existingJob.id)
         await ensureNoActiveStripePaymentAttempt(sql, existingJob.id)
         const paymentInput = normalizeOfflinePaymentInput(payload)
         const updatedJob = await createOfflinePaymentForJob(sql, existingJob, user, paymentInput)
@@ -1919,7 +1969,7 @@ export default {
       return json({ error: 'Not found' }, request, env, 404)
     } catch (error) {
       console.error(error)
-      if (error instanceof ApiHttpError) {
+      if (error instanceof ApiHttpError || error instanceof OnlineInvoiceError) {
         return json({ error: error.message }, request, env, error.status)
       }
       if (isNeonTransferQuotaError(error)) {
@@ -2950,7 +3000,7 @@ async function reserveStripePaymentAttempt(
       tx.query(
         `insert into stripe_payment_attempts (
            id, job_id, created_by, idempotency_key, internal_status,
-           desired_net_cents, charge_amount_cents, expected_fee_cents, currency
+           desired_net_cents, charge_amount_cents, expected_fee_cents, currency, metadata
          )
          with locked_job as (
            select * from jobs where id = $1::text for update
@@ -2981,7 +3031,7 @@ async function reserveStripePaymentAttempt(
            from locked_job
          )
          select $2::uuid, $1::text, $3::text, $4::text, 'reserved'::text,
-                $5::integer, $5::integer, null::integer, $6::text
+                $5::integer, $5::integer, null::integer, $6::text, $7::jsonb
          from totals
          where totals.balance_cents > 0
            and $5::integer <= totals.balance_cents
@@ -2990,7 +3040,7 @@ async function reserveStripePaymentAttempt(
            )
          on conflict do nothing
          returning *`,
-        [input.jobId, crypto.randomUUID(), user.id, input.idempotencyKey, input.amountCents, input.currency],
+        [input.jobId, crypto.randomUUID(), user.id || null, input.idempotencyKey, input.amountCents, input.currency, JSON.stringify(input.metadata || {})],
       ),
     ], { isolationLevel: 'Serializable' }) as Promise<[JobPayload[], StripePaymentAttemptRow[], StripePaymentAttemptRow[]]>)
 
@@ -3237,7 +3287,7 @@ async function recordSucceededStripePaymentAttempt(
            'id', $3::uuid,
            'amount', round(target.charge_amount_cents::numeric / 100, 2),
            'createdAt', to_char(now(), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-           'method', 'Tap to Pay',
+           'method', case when target.metadata->>'channel' = 'online_invoice' then 'Card online' else 'Tap to Pay' end,
            'reference', target.charge_id,
            'receivedBy', $4::text,
            'source', 'stripe_terminal',
@@ -3337,15 +3387,15 @@ function stripePaymentDetailsFromIntent(intent: StripePaymentIntentResponse) {
   const balanceTransaction = typeof charge?.balance_transaction === 'object' && charge.balance_transaction
     ? charge.balance_transaction
     : null
-  const cardPresent = charge?.payment_method_details?.card_present
+  const card = charge?.payment_method_details?.card_present || charge?.payment_method_details?.card
   return {
     chargeId: charge?.id || (typeof intent.latest_charge === 'string' ? intent.latest_charge : null),
     balanceTransactionId: balanceTransaction?.id || (typeof charge?.balance_transaction === 'string' ? charge.balance_transaction : null),
     actualFeeCents: Number.isSafeInteger(balanceTransaction?.fee) ? Number(balanceTransaction?.fee) : null,
     actualNetCents: Number.isSafeInteger(balanceTransaction?.net) ? Number(balanceTransaction?.net) : null,
-    cardFunding: normalizeStripeCardFunding(cardPresent?.funding),
+    cardFunding: normalizeStripeCardFunding(card?.funding),
     cardType: charge?.payment_method_details?.type || 'card_present',
-    cardBrand: cardPresent?.brand || null,
+    cardBrand: card?.brand || null,
   }
 }
 
@@ -5299,7 +5349,12 @@ async function sendSmsCode(env: Env, phone: string, code: string, smsDomain = 'a
   }
 }
 
-async function sendInvoiceEmail(env: Env, job: JobPayload, invoiceNumber?: string) {
+async function sendInvoiceEmail(
+  env: Env,
+  job: JobPayload,
+  invoiceNumber?: string,
+  { online, signature }: { online?: { url: string; dueCents: number; deposit: boolean }; signature?: InvoiceSignature } = {},
+) {
   const to = normalizeEmail(job.email || '')
   if (!to) throw new ApiHttpError('Client email is missing', 400)
   if (!env.RESEND_API_KEY || !env.INVOICE_FROM_EMAIL) {
@@ -5319,11 +5374,11 @@ async function sendInvoiceEmail(env: Env, job: JobPayload, invoiceNumber?: strin
       from: env.INVOICE_FROM_EMAIL,
       to,
       subject: `Alex Appliance Repair invoice ${job.id}`,
-      html: `<p>Hello ${escapeHtml(job.customer)},</p><p>Your invoice from Alex Appliance Repair is attached.</p><p>Total: ${formatMoney(total)}<br>Paid: ${formatMoney(paid)}<br>Balance: ${formatMoney(balance)}</p><p>Thank you for your business!</p>`,
+      html: `<p>Hello ${escapeHtml(job.customer)},</p><p>Your invoice from Alex Appliance Repair is attached.</p><p>Total: ${formatMoney(total)}<br>Paid: ${formatMoney(paid)}<br>Balance: ${formatMoney(balance)}</p>${online ? onlinePaymentEmailBlock(online) : ''}<p>Thank you for your business!</p>`,
       attachments: [
         {
           filename: `invoice-${job.id}.pdf`,
-          content: createInvoicePdf(job, invoiceNumber),
+          content: createInvoicePdf(job, invoiceNumber, signature),
         },
       ],
     }),
@@ -5333,6 +5388,96 @@ async function sendInvoiceEmail(env: Env, job: JobPayload, invoiceNumber?: strin
     const errorText = await response.text().catch(() => '')
     throw new ApiHttpError(`Invoice email failed: ${errorText}`, 502)
   }
+}
+
+function onlinePaymentEmailBlock(online: { url: string; dueCents: number; deposit: boolean }) {
+  const url = escapeHtml(online.url)
+  return `<p>${online.deposit ? `A payment of <strong>${usd(online.dueCents)}</strong> is requested now.` : 'You can pay this invoice online by card.'}</p>`
+    + `<p><a href="${url}" style="display:inline-block;padding:14px 24px;border-radius:8px;background:#0b6b7d;color:#ffffff;font-weight:bold;text-decoration:none">Pay ${usd(online.dueCents)} online</a></p>`
+    + `<p style="font-size:13px;color:#555555">Or open this link: <a href="${url}">${url}</a><br>Questions? Call (463) 248-8429.</p>`
+}
+
+function onlineInvoiceDeps(env: Env): OnlineInvoiceDeps {
+  const sql = getSql(env)
+  const attemptRow = (attempt: OnlineAttempt) => attempt as unknown as StripePaymentAttemptRow
+  return {
+    sql,
+    env,
+    currency: stripeCurrency(env),
+    figures: async (jobId) => {
+      const job = await loadFullJob(sql, jobId)
+      const totalCents = moneyToCents(invoiceTotal(job))
+      const items = normalizeFinanceItems(job.finance_items)
+      return {
+        customer: job.customer,
+        email: normalizeEmail(job.email || ''),
+        service: job.appliance,
+        canceled: job.status === 'canceled',
+        items: items.length
+          ? items.map((item) => ({
+              label: item.label || 'Service',
+              description: item.description || '',
+              quantity: item.quantity || 1,
+              amountCents: item.lineTotalCents || 0,
+            }))
+          : [{ label: 'Service', description: '', quantity: 1, amountCents: totalCents }],
+        totalCents,
+        paidCents: moneyToCents(paymentsTotal(job.payments)),
+        balanceCents: jobBalanceCents(job),
+      }
+    },
+    reserve: async ({ createdBy, ...input }) => {
+      const user: AuthUser = { id: createdBy || '', email: '', name: 'Online payment', provider: 'online_invoice', role: 'owner' }
+      return (await reserveStripePaymentAttempt(sql, user, input)).attempt as unknown as OnlineAttempt & { idempotency_key: string }
+    },
+    createIntent: (body, idempotencyKey) => stripePost<StripePaymentIntentResponse>(
+      env, '/v1/payment_intents', body, { idempotencyKey, apiVersion: STRIPE_ATTEMPTS_API_VERSION }),
+    retrieveIntent: (id) => retrieveStripePaymentIntent(env, id),
+    verify: async (attempt) => verifyStripePaymentAttempt(sql, env, await systemUserForStripeAttempt(sql, attemptRow(attempt)), attemptRow(attempt)),
+    cancel: (attempt) => cancelStripePaymentAttempt(sql, env, attemptRow(attempt)),
+    markFailed: (attemptId, error) => markStripeAttemptFailed(sql, attemptId, error),
+  }
+}
+
+/** Closes abandoned payment pages, then tells the owner about new online payments. */
+async function settleOnlineInvoices(env: Env) {
+  if (!onlineInvoicesEnabled(env)) return
+  try {
+    await finishOnlinePayments(onlineInvoiceDeps(env), (notice) => announceOnlinePayment(env, notice))
+    if (dispatchAllowed(env)) await safelyDispatchNestwise(getSql(env), env)
+  } catch (error) {
+    console.error('Online invoice maintenance failed', error instanceof Error ? error.message : 'unknown error')
+  }
+}
+
+async function announceOnlinePayment(env: Env, notice: OnlinePaymentNotice) {
+  const job = await loadFullJob(getSql(env), notice.jobId)
+  const amount = usd(notice.amountCents)
+  const title = notice.needsReview ? `Check online payment ${amount}` : `Paid online ${amount}`
+  const body = `${job.customer} - ${job.appliance}, invoice #${notice.invoiceNumber}`
+  const results = await Promise.allSettled([
+    sendJobPush(env, { job, title, body, event: 'paid' }),
+    sendOnlinePaymentEmail(env, title, body, notice.needsReview),
+  ])
+  if (results.some((result) => result.status === 'rejected')) console.error('Online payment notice was only partly delivered')
+}
+
+async function sendOnlinePaymentEmail(env: Env, title: string, body: string, needsReview: boolean) {
+  const to = normalizeEmail(env.BOOKING_NOTIFY_EMAIL || 'alexeasyrepair@gmail.com')
+  if (!env.RESEND_API_KEY || !env.INVOICE_FROM_EMAIL || !to) return
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: env.INVOICE_FROM_EMAIL,
+      to,
+      subject: `${title}: ${body}`,
+      html: `<p><strong>${escapeHtml(title)}</strong></p><p>${escapeHtml(body)}</p><p>${needsReview
+        ? 'Stripe has the money, but the order changed while the client was paying, so the CRM did not add it to the order. Compare the order with Stripe before ordering parts.'
+        : 'The payment is recorded in the order. You can order the part.'}</p>`,
+    }),
+  })
+  if (!response.ok) throw new Error('Online payment email was not accepted')
 }
 
 async function sendPublicBookingEmail(env: Env, job: JobPayload, photos: PublicBookingPhoto[]) {
@@ -5382,7 +5527,7 @@ async function sendPublicBookingEmail(env: Env, job: JobPayload, photos: PublicB
   }
 }
 
-function createInvoicePdf(job: JobPayload, invoiceNumber?: string) {
+function createInvoicePdf(job: JobPayload, invoiceNumber?: string, signature?: InvoiceSignature) {
   const total = invoiceTotal(job)
   const paid = paymentsTotal(job.payments)
   const balance = Math.max(0, total - paid)
@@ -5402,6 +5547,7 @@ function createInvoicePdf(job: JobPayload, invoiceNumber?: string) {
     total,
     paid,
     balance,
+    signature,
   })
 }
 
@@ -5421,6 +5567,7 @@ type InvoicePdfModel = {
   total: number
   paid: number
   balance: number
+  signature?: InvoiceSignature
 }
 
 function buildInvoicePdf(invoice: InvoicePdfModel) {
@@ -5540,6 +5687,21 @@ function buildInvoicePdf(invoice: InvoicePdfModel) {
   })
   drawLine(398, historyTop - 20, 398, historyTop - 44 - Math.max(paymentRows.length - 1, 0) * 22, 0.5)
   drawLine(512, historyTop - 20, 512, historyTop - 44 - Math.max(paymentRows.length - 1, 0) * 22, 0.5)
+
+  if (invoice.signature) {
+    const scale = 0.2
+    const baseline = historyTop - 82
+    drawText('Signed online by the client', left, historyTop, 10, 'F2')
+    invoice.signature.strokes.forEach((stroke) => {
+      const path = stroke.map(([x, y], index) => (
+        `${(left + x * scale).toFixed(2)} ${(baseline + (signatureHeight - y) * scale).toFixed(2)} ${index ? 'l' : 'm'}`
+      ))
+      content.push(`q ${dark} G 1.2 w 1 J 1 j ${path.join(' ')} S Q`)
+    })
+    drawLine(left, baseline, left + 200, baseline, 0.5)
+    drawText(`${invoice.signature.signerName}, ${usd(invoice.signature.amountCents)}`.slice(0, 48), left, baseline - 12, 9, 'F1')
+    drawText(formatInvoicePaymentDate(invoice.signature.signedAt), left, baseline - 23, 8, 'F1')
+  }
 
   drawText('Terms:', left, 152, 10, 'F2')
   drawWrapped(
@@ -5899,7 +6061,7 @@ async function sendJobPush(
     job: JobPayload
     title: string
     body: string
-    event: 'created' | 'assigned' | 'canceled'
+    event: 'created' | 'assigned' | 'canceled' | 'paid'
   },
 ) {
   if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_CLIENT_EMAIL || !env.FIREBASE_PRIVATE_KEY) return
@@ -5911,7 +6073,7 @@ async function sendJobPush(
     `select distinct push_tokens.token
      from push_tokens
      join users on users.id = push_tokens.user_id
-     where ($2::text = 'created' and users.role = 'owner')
+     where ($2::text in ('created', 'paid') and users.role = 'owner')
         or (users.role = 'technician' and push_tokens.user_id = $1::text)`,
     [job.created_by_user_id || '', event],
   )) as Array<{ token: string }>
@@ -5947,7 +6109,7 @@ function sendFirebaseMessage(
     job: JobPayload
     title: string
     body: string
-    event: 'created' | 'assigned' | 'canceled'
+    event: 'created' | 'assigned' | 'canceled' | 'paid'
   },
 ) {
   const presentation = jobPushPresentation(event, job.booking_source, job.booking_source_detail, title)
