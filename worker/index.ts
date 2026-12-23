@@ -13,6 +13,7 @@ import { safelyDispatchNestwise, dispatchAllowed, productionDispatchConfigured, 
 import { nestwiseAdmin } from './nestwise-admin.mjs'
 import { nestwiseLabels } from './nestwise-labels.mjs'
 import { receptionistRoute, type ReceptionistEnv } from './receptionist/routes'
+import { sendCallReviewEmails } from './receptionist/call-review'
 import { createPhoneBooking, verifyBookingAddress } from './receptionist/booking'
 import { processReceptionistPush, processReceptionistCallbackPush, processReceptionistCallPush, callStartedPushMessage, callEndedPushMessage, checkReceptionistPush, callbackPushMessage } from './receptionist/notifications'
 import { listJobDrafts, saveJobDraft, removeJobDraft } from './jobDrafts'
@@ -83,6 +84,7 @@ type Env = McpEnv & NestwiseEnvironment & GoogleActionsEnv & BookingNotification
   RESEND_API_KEY?: string
   INVOICE_FROM_EMAIL?: string
   BOOKING_NOTIFY_EMAIL?: string
+  AI_RECEPTIONIST_REVIEW_EMAIL_ENABLED?: string
   TURNSTILE_SITE_KEY?: string
   TURNSTILE_SECRET_KEY?: string
 }
@@ -394,6 +396,8 @@ export default {
       ctx.waitUntil(sendReceptionistPush(env).catch(() => console.error('Receptionist notification processing failed')))
     }
     ctx.waitUntil(processBookingNotifications(env).catch(() => console.error('Booking notification processing failed')))
+    if (env.AI_RECEPTIONIST_ENABLED === 'true' && env.AI_RECEPTIONIST_REVIEW_EMAIL_ENABLED === 'true')
+      ctx.waitUntil(sendCallReviewEmails(getSql(env), env).catch(() => console.error('Call review email processing failed')))
     if (googleActionsConfig(env)) ctx.waitUntil(safelyProcessGoogleConversions(getSql(env), env))
     if (dispatchAllowed(env))
       ctx.waitUntil(safelyDispatchNestwise(getSql(env), env))
