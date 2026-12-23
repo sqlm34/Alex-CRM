@@ -5400,7 +5400,7 @@ function onlinePaymentEmailBlock(online: { url: string; dueCents: number; deposi
   const url = escapeHtml(online.url)
   return `<p>${online.deposit ? `A payment of <strong>${usd(online.dueCents)}</strong> is requested now.` : 'You can pay this invoice online by card.'}</p>`
     + `<p><a href="${url}" style="display:inline-block;padding:14px 24px;border-radius:8px;background:#143a7b;color:#ffffff;font-weight:bold;text-decoration:none">Pay ${usd(online.dueCents)} online</a></p>`
-    + `<p style="font-size:13px;color:#555555">Or open this link: <a href="${url}">${url}</a><br>Questions? Call (463) 248-8429.</p>`
+    + `<p style="font-size:13px;color:#555555">Or open this link: <a href="${url}" style="word-break:break-all">${url}</a><br>Questions? Call (463) 248-8429.</p>`
 }
 
 function onlineInvoiceDeps(env: Env): OnlineInvoiceDeps {
