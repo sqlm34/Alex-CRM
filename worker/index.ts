@@ -396,7 +396,7 @@ export default {
       ctx.waitUntil(sendReceptionistPush(env).catch(() => console.error('Receptionist notification processing failed')))
     }
     ctx.waitUntil(processBookingNotifications(env).catch(() => console.error('Booking notification processing failed')))
-    if (env.AI_RECEPTIONIST_ENABLED === 'true' && env.AI_RECEPTIONIST_REVIEW_EMAIL_ENABLED === 'true')
+    if (env.AI_RECEPTIONIST_ENABLED === 'true' && env.AI_RECEPTIONIST_REVIEW_EMAIL_ENABLED !== 'false')
       ctx.waitUntil(sendCallReviewEmails(getSql(env), env).catch(() => console.error('Call review email processing failed')))
     if (googleActionsConfig(env)) ctx.waitUntil(safelyProcessGoogleConversions(getSql(env), env))
     if (dispatchAllowed(env))

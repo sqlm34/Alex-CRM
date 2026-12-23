@@ -2,8 +2,9 @@ import type { NeonQueryFunction } from '@neondatabase/serverless'
 
 // After each phone call, email the owner one plain-text "call review" with the
 // Retell transcript, tool calls and post-call analysis, so every call can be
-// reviewed and the assistant's prompt improved. Off unless
-// AI_RECEPTIONIST_REVIEW_EMAIL_ENABLED is 'true'. Read-only toward Retell.
+// reviewed and the assistant's prompt improved. On by default (owner approved
+// Dec 23 2026, no new Worker variable needed); kill switch:
+// AI_RECEPTIONIST_REVIEW_EMAIL_ENABLED='false'. Read-only toward Retell.
 
 export type CallReviewEnv = {
   AI_RECEPTIONIST_REVIEW_EMAIL_ENABLED?: string
@@ -20,7 +21,7 @@ const record = (v: unknown): Record<string, unknown> => v && typeof v === 'objec
 const text = (v: unknown, max = 2000) => typeof v === 'string' ? v.replace(/\r/g, '').slice(0, max) : ''
 
 export function callReviewEnabled(env: CallReviewEnv) {
-  return env.AI_RECEPTIONIST_REVIEW_EMAIL_ENABLED === 'true' && Boolean(env.RETELL_WEBHOOK_API_KEY || env.RETELL_API_KEY)
+  return env.AI_RECEPTIONIST_REVIEW_EMAIL_ENABLED !== 'false' && Boolean(env.RETELL_WEBHOOK_API_KEY || env.RETELL_API_KEY)
     && Boolean(env.RESEND_API_KEY && env.INVOICE_FROM_EMAIL)
 }
 

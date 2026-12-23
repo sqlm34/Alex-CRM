@@ -50,10 +50,12 @@ test('booked and callback outcomes are labelled', () => {
   assert.match(review.callReviewEmail(retellCall(), { id: 'x', outcome: 'callback_requested', callback_reason: 'wants Alex' }).text, /Callback reason: wants Alex/)
 })
 
-test('disabled unless flag and keys are present', () => {
+test('on by default when keys exist, with a false kill switch', () => {
+  const keys = { RETELL_API_KEY: 'k', RESEND_API_KEY: 'r', INVOICE_FROM_EMAIL: 'a@b.c' }
   assert.equal(review.callReviewEnabled({}), false)
-  assert.equal(review.callReviewEnabled({ AI_RECEPTIONIST_REVIEW_EMAIL_ENABLED: 'true', RETELL_API_KEY: 'k', RESEND_API_KEY: 'r' }), false)
-  assert.equal(review.callReviewEnabled({ AI_RECEPTIONIST_REVIEW_EMAIL_ENABLED: 'true', RETELL_API_KEY: 'k', RESEND_API_KEY: 'r', INVOICE_FROM_EMAIL: 'a@b.c' }), true)
+  assert.equal(review.callReviewEnabled({ RETELL_API_KEY: 'k', RESEND_API_KEY: 'r' }), false)
+  assert.equal(review.callReviewEnabled(keys), true)
+  assert.equal(review.callReviewEnabled({ ...keys, AI_RECEPTIONIST_REVIEW_EMAIL_ENABLED: 'false' }), false)
 })
 
 async function database() {
