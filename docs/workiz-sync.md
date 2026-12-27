@@ -37,7 +37,7 @@ Two new tables, created on the first mode change: `workiz_sync_settings`, `worki
 with ids starting `workiz:` are added to `availability_blocks`.
 
 ## Release (needs the owner's yes)
-1. Read the live bundle with `scripts/crm-code-release.py`, patch it with `scripts/workiz-sync-live-patch.mjs`, release it.
+1. (Node 22.13 or newer, no installed packages.) Read the live bundle with `scripts/crm-code-release.py`, patch it with `scripts/workiz-sync-live-patch.mjs`, release it.
    The code is inert at this point. The patch script refuses to run if the live bundle doesn't match its anchors.
 2. Confirm the newest Worker version is the active one, then the owner adds the secret `WORKIZ_API_KEY` in Cloudflare.
 3. `observe`: compare `pending`, `matched` and `blocks` with both calendars. Fix hand-made copies that don't match.

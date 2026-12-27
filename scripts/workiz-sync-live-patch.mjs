@@ -1,7 +1,8 @@
 // Adds only the Workiz link to the exact live Worker bundle (live has code that is not in this branch).
 // Usage from repo root: node scripts/workiz-sync-live-patch.mjs <live-worker.js> <output.js>; then release output with crm-code-release.py.
-import { build } from 'esbuild'
+// Needs only Node 22.13 or newer, no installed packages.
 import { readFileSync, writeFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 
 const name = 'WorkizSync20261227'
 const live = readFileSync(process.argv[2], 'utf8')
@@ -38,6 +39,30 @@ for (const [anchor, code, side] of hooks) {
 let restored = out
 for (const [, code] of hooks) restored = restored.replace(code, () => '')
 if (restored !== live) throw Error('live code changed')
-const bundle = await build({ entryPoints: ['worker/workizSync.ts'], bundle: true, format: 'iife', globalName: name, target: 'es2022', write: false })
-writeFileSync(process.argv[3], `${out}\n// CRM <-> Workiz link (branch feat/workiz-sync). Inert without WORKIZ_API_KEY and an owner-chosen mode.\n${bundle.outputFiles[0].text.replace('"use strict";\n', '')}`)
+// The link and the shared helpers it imports, as one closed block, so no name can clash with the live code.
+const files = ['shared/serviceWindows.ts', 'shared/booking-text.ts', 'shared/receptionist-postal.ts', 'worker/workizSync.ts']
+const names = new Set()
+const exported = []
+const parts = files.map(file => {
+  const code = stripTypeScriptTypes(readFileSync(file, 'utf8')).replace(/\r\n/g, '\n')
+  for (const [, from] of code.matchAll(/^import .* from '(.+)'$/gm))
+    if (!files.some(other => from.endsWith(other.replace(/^(shared|worker)\//, '').replace('.ts', '')))) throw Error(`unexpected import in ${file}: ${from}`)
+  for (const [, declared] of code.matchAll(/^(?:export )?(?:async )?(?:function|const|let|class) ([\w$]+)/gm)) {
+    if (names.has(declared)) throw Error(`name used twice: ${declared}`)
+    names.add(declared)
+  }
+  if (file.startsWith('worker/')) for (const [, declared] of code.matchAll(/^export (?:async )?(?:function|const|class) ([\w$]+)/gm)) exported.push(declared)
+  const plain = code.replace(/^import .* from '.+'$/gm, '').replace(/^export (?=async |function |const |class )/gm, '')
+  if (/^\s*(import|export)\b/m.test(plain)) throw Error(`unsupported import or export in ${file}`)
+  return plain
+})
+for (const [, used] of hooks.map(hook => hook[1]).join('').matchAll(new RegExp(`${name}\\.(\\w+)`, 'g')))
+  if (!exported.includes(used)) throw Error(`missing in the link: ${used}`)
+writeFileSync(process.argv[3], `${out}
+// CRM <-> Workiz link (branch feat/workiz-sync). Inert without WORKIZ_API_KEY and an owner-chosen mode.
+var ${name} = (() => {
+${parts.join('\n')}
+return { ${exported.join(', ')} };
+})();
+`)
 console.log('ok', live.length, out.length)
