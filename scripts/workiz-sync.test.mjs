@@ -14,6 +14,7 @@ registerHooks({ resolve(specifier, context, next) {
   return next(specifier, context)
 } })
 const workiz = await import('../worker/workizSync.ts')
+const { bookingNotificationSchema } = await import('../worker/bookingNotificationSchema.ts')
 const now = () => new Date('2026-12-27T19:00:00Z')
 
 async function database() {
@@ -26,7 +27,9 @@ async function database() {
     run(`create schema ${schema};`)
     sql = { async query(text, values = []) {
       const filled = text.replace(/\$(\d+)/g, (_, index) => quote(values[index - 1]))
-      if (!/^\s*select/i.test(text) && !/returning/i.test(text)) { run(`${filled};`); return [] }
+      if (/^\s*create/i.test(text) || (!/^\s*select/i.test(text) && !/returning/i.test(text))) { run(`${filled};`); return [] }
+      const main = [...filled.matchAll(/\)\s*\n\s*(?=insert into|update )/g)].pop() // data-modifying CTEs have to stay at the top level
+      if (/^\s*with/i.test(text)) return JSON.parse(run(`${filled.slice(0, main.index + 1)}, r as (${filled.slice(main.index + 1)}) select coalesce(json_agg(r),'[]') from r;`).trim())
       const out = run(/^\s*select/i.test(text) ? `select coalesce(json_agg(r),'[]') from (${filled}) r;` : `with r as (${filled}) select coalesce(json_agg(r),'[]') from r;`)
       return JSON.parse(out.trim())
     } }
@@ -35,8 +38,14 @@ async function database() {
     const db = new PGlite()
     sql = { query: async (text, values = []) => (await db.query(text, values)).rows }
   }
-  await sql.query(`create table jobs(id text primary key, customer text, phone text, email text, address text, appliance text, issue text,
-    service_date date, service_window text, status text)`)
+  // The columns, limits and booking-notification trigger of the working CRM.
+  await sql.query(`create table jobs(id text primary key, customer text not null, phone text not null, email text, address text not null, appliance text not null,
+    issue text not null default '', service_date date not null, service_window text not null,
+    status text not null check(status in('new','scheduled','in_progress','complete','canceled')), details text, job_text text,
+    invoice numeric(10,2) not null default 0, paid boolean not null default false, lat double precision, lng double precision, created_at timestamptz not null default now(),
+    finance_items jsonb not null default '[]', payments jsonb not null default '[]', model_photo_attachments jsonb not null default '[]', created_by_user_id text,
+    booking_source text check(booking_source is null or booking_source in('google_maps','google','website')))`)
+  for (const text of bookingNotificationSchema) await sql.query(text)
   await sql.query(`create table availability_blocks(id text primary key, blocked_date date not null, service_window text, all_day boolean not null default false,
     reason text, created_by_user_id text, created_at timestamptz not null default now(), unique(blocked_date, service_window, all_day))`)
   return sql
@@ -44,7 +53,7 @@ async function database() {
 async function order(sql, id, over = {}) {
   const value = { customer: 'Test Person', phone: '+13175550101', email: null, address: '10 Sample St, Carmel, IN 46032, USA', appliance: 'Dryer repair',
     issue: 'No heat', date: '2026-12-29', window: '9:00 AM - 11:00 AM', status: 'scheduled', ...over }
-  await sql.query('insert into jobs values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [id, value.customer, value.phone, value.email, value.address, value.appliance, value.issue, value.date, value.window, value.status])
+  await sql.query('insert into jobs(id,customer,phone,email,address,appliance,issue,service_date,service_window,status) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [id, value.customer, value.phone, value.email, value.address, value.appliance, value.issue, value.date, value.window, value.status])
 }
 function fakeWorkiz(jobs = [], timeOff = []) {
   const state = { jobs, timeOff, calls: [], fail: null, next: 1 }
@@ -57,7 +66,13 @@ function fakeWorkiz(jobs = [], timeOff = []) {
     const page = data => ({ data, hasMore: false })
     if (method === 'GET' && url.pathname === '/v2/jobs') {
       const [from, to] = url.searchParams.get('date').split('_')
-      return page(state.jobs.filter(job => job.status !== 'Canceled' && job.status !== 'Done' && job.date.slice(0, 10) >= from && job.date.slice(0, 10) <= to).map(job => ({ ...job })))
+      const open = url.searchParams.get('isOpen') === 'true'
+      return page(state.jobs.filter(job => (job.status !== 'Canceled' && job.status !== 'Done') === open && job.date.slice(0, 10) >= from && job.date.slice(0, 10) <= to).map(job => ({ ...job })))
+    }
+    if (method === 'GET' && url.pathname.startsWith('/v2/jobs/')) {
+      const job = state.jobs.find(item => item.id === id)
+      if (!job) throw new workiz.WorkizError(404)
+      return { ...job }
     }
     if (method === 'GET' && url.pathname === '/v2/timeoff') return page([...state.timeOff])
     if (method === 'GET' && url.pathname === '/v2/jobtypes') return page([{ id: 'JT-1', name: 'Washer repair' }, { id: 'JT-2', name: 'Dryer Repair' }])
@@ -107,16 +122,128 @@ test('an order already copied by hand is recognised by phone and time, not copie
   assert.equal(state.writes().length, 0)
 })
 
-test('a Workiz booking takes that time in the CRM and frees it when canceled or moved', async () => {
-  const sql = await database(); const state = fakeWorkiz([online('JOB-A', '2026-12-30', '13:00', '15:00')]); const { run } = await live(sql, state)
+const crmOrders = sql => sql.query(`select id, customer, phone, email, address, appliance, issue, details, left(service_date::text,10) as date, service_window as window, status,
+  booking_source, lat from jobs order by service_date, service_window`)
+const clientMessages = async sql => Number((await sql.query('select count(*)::int as n from booking_notification_outbox'))[0].n) + Number((await sql.query('select count(*)::int as n from booking_notification_subscriptions'))[0].n)
+const settled = sql => sql.query("update workiz_links set updated_at=now()-interval '5 minutes'")
+const booked = (id, date, start, end, over = {}) => online(id, date, start, end, { serialId: 1300, jobType: { id: 'JT-2', name: 'Dryer Repair' }, description: 'Burning smell',
+  clientInfo: { firstName: 'Olive', lastName: 'Sample', email: 'olive@example.com', primaryPhone: '3175550900',
+    addressDetails: { country: 'US', state: 'Indiana', city: 'Fishers', zipCode: '46038', address: '20 Sample Ave', unit: '4', latitude: 39.95, longitude: -86.01 } }, ...over })
+
+test('a Workiz booking becomes one CRM order with the client, problem and time, and is not copied back', async () => {
+  const sql = await database(); const state = fakeWorkiz([booked('JOB-A', '2026-12-30', '13:00', '15:00')]); const { run, alerts } = await live(sql, state)
+  assert.equal((await run()).imported, 1)
+  const [saved] = await crmOrders(sql)
+  assert.match(saved.id, /^J-[0-9A-Z]+-[0-9A-F]{4}$/)
+  assert.deepEqual({ ...saved, id: '' }, { id: '', customer: 'Olive Sample', phone: '+13175550900', email: 'olive@example.com', address: '20 Sample Ave, Unit 4, Fishers, IN 46038',
+    appliance: 'Dryer repair', issue: 'Burning smell', details: 'From Workiz, job 1300', date: '2026-12-30', window: '1:00 PM - 3:00 PM', status: 'scheduled', booking_source: null, lat: 39.95 })
+  await run(); await settled(sql); await run()
+  assert.equal((await crmOrders(sql)).length, 1); assert.equal(state.jobs.length, 1)
+  assert.deepEqual(state.writes(), [], 'nothing goes back to Workiz')
+  assert.deepEqual(await blocks(sql), [], 'the order itself holds the time')
+  assert.equal(await clientMessages(sql), 0); assert.equal(alerts.length, 0)
+})
+
+test('an order that came from Workiz follows a new time and a cancellation there, without a message to the client', async () => {
+  const sql = await database(); const state = fakeWorkiz([booked('JOB-A', '2026-12-30', '13:00', '15:00')]); const { run } = await live(sql, state)
   await run()
-  assert.deepEqual(await blocks(sql), [{ date: '2026-12-30', window: '1:00 PM - 3:00 PM' }])
   Object.assign(state.jobs[0], { date: '2026-12-31 09:00:00', endDate: '2026-12-31 11:00:00' })
+  assert.equal((await run()).followed, 0, 'a fresh write gets two quiet minutes')
+  await settled(sql)
+  assert.equal((await run()).followed, 1)
+  assert.deepEqual((await crmOrders(sql)).map(item => [item.date, item.window]), [['2026-12-31', '9:00 AM - 11:00 AM']])
+  await settled(sql); state.jobs[0].date = '2027-04-01 09:00:00'; state.jobs[0].endDate = '2027-04-01 11:00:00'
+  await run(); assert.equal((await crmOrders(sql))[0].date, '2027-04-01', 'also when it moves beyond the usual range')
+  await settled(sql); state.jobs[0].status = 'Canceled'
   await run()
-  assert.deepEqual(await blocks(sql), [{ date: '2026-12-31', window: '9:00 AM - 11:00 AM' }])
-  state.jobs[0].status = 'Canceled'
+  assert.equal((await crmOrders(sql))[0].status, 'canceled')
+  await settled(sql); await run()
+  assert.deepEqual(state.writes(), []); assert.deepEqual(await blocks(sql), []); assert.equal(await clientMessages(sql), 0)
+})
+
+test('a change made in the CRM wins and goes to Workiz; finished or paid orders are not touched', async () => {
+  const sql = await database()
+  const state = fakeWorkiz([booked('JOB-A', '2026-12-30', '13:00', '15:00'), booked('JOB-B', '2026-12-31', '09:00', '11:00', { clientInfo: { firstName: 'Paid', lastName: 'Sample', primaryPhone: '3175550901' } }),
+    booked('JOB-C', '2027-01-04', '09:00', '11:00', { clientInfo: { firstName: 'Done', lastName: 'Sample', primaryPhone: '3175550902' } })])
+  const { run } = await live(sql, state)
+  assert.equal((await run()).imported, 3)
+  await settled(sql)
+  await sql.query("update jobs set service_window='3:00 PM - 5:00 PM' where customer='Olive Sample'")
+  await sql.query("update jobs set payments='[{\"amount\":50,\"status\":\"succeeded\"}]' where customer='Paid Sample'")
+  state.jobs[1].status = 'Canceled'; state.jobs[2].status = 'Done'
   await run()
-  assert.deepEqual(await blocks(sql), [])
+  assert.equal(state.jobs[0].date, '2026-12-30 15:00:00'); assert.equal(state.jobs[0].endDate, '2026-12-30 17:00:00')
+  assert.deepEqual((await crmOrders(sql)).map(item => [item.customer, item.window, item.status]),
+    [['Olive Sample', '3:00 PM - 5:00 PM', 'scheduled'], ['Paid Sample', '9:00 AM - 11:00 AM', 'scheduled'], ['Done Sample', '9:00 AM - 11:00 AM', 'scheduled']])
+  await sql.query("update jobs set status='canceled' where customer='Olive Sample'")
+  await run(); assert.equal(state.jobs[0].status, 'Canceled')
+})
+
+test('a visit that is already in the CRM is never added a second time', async () => {
+  const sql = await database()
+  const state = fakeWorkiz([
+    booked('JOB-SAME', '2026-12-29', '09:00', '11:00', { clientInfo: { primaryPhone: '(317) 555-0101' } }),
+    booked('JOB-NAME', '2026-12-30', '09:30', '10:30', { clientInfo: { firstName: 'Name', lastName: 'Only', primaryPhone: '3175550777' } }),
+    booked('JOB-FINISHED', '2026-12-27', '13:00', '15:00', { clientInfo: { primaryPhone: '3175550103' } }),
+    booked('JOB-MARKED', '2026-12-31', '09:00', '11:00', { description: 'x\n\nCRM order J-GONE' }),
+    booked('JOB-UNSET', '2026-12-31', '13:00', '15:00', { isScheduled: false })])
+  const { run, alerts } = await live(sql, state)
+  await order(sql, 'J-1'); await order(sql, 'J-2', { customer: 'name only', phone: '3175550102', date: '2026-12-30' })
+  await order(sql, 'J-3', { phone: '3175550103', date: '2026-12-27', window: '1:00 PM - 3:00 PM', status: 'complete' })
+  const first = await run(); await run()
+  assert.equal(first.matched, 2); assert.equal(first.imported, 0); assert.equal(first.created, 0)
+  assert.equal((await crmOrders(sql)).length, 3); assert.equal(state.jobs.length, 5); assert.equal(alerts.length, 0)
+})
+
+test('the same client on the same day at another time is left to the owner, told once, and both times stay taken', async () => {
+  const sql = await database(); const state = fakeWorkiz([booked('JOB-A', '2026-12-29', '13:00', '15:00', { clientInfo: { firstName: 'Test', lastName: 'Person', primaryPhone: '3175550101' } })])
+  const { run, alerts } = await live(sql, state)
+  await order(sql, 'J-1')
+  state.fail = (method, path) => method === 'GET' && path.startsWith('/v2/timeoff') ? new workiz.WorkizError(500) : null
+  await assert.rejects(run()); state.fail = null // the first run breaks off after the order was copied out
+  await run(); await run()
+  assert.equal((await crmOrders(sql)).length, 1); assert.equal(state.jobs.length, 2, 'the CRM order still reaches Workiz')
+  assert.equal(alerts.length, 1); assert.match(alerts[0].text, /Test Person is in Workiz on 2026-12-29, 1:00 PM - 3:00 PM/)
+  assert.deepEqual(await blocks(sql), [{ date: '2026-12-29', window: '1:00 PM - 3:00 PM' }])
+  await sql.query("update jobs set status='canceled' where id='J-1'")
+  assert.equal((await run()).imported, 1, 'once the wrong one is canceled the other is carried over')
+  assert.deepEqual(state.jobs.map(job => job.status), ['Submitted', 'Canceled'])
+})
+
+test('a second visit booked in Workiz later the same day is a visit of its own', async () => {
+  const sql = await database(); const state = fakeWorkiz(); const { run } = await live(sql, state)
+  await order(sql, 'J-1'); await run()
+  state.jobs.push(booked('JOB-B', '2026-12-29', '15:00', '17:00', { clientInfo: { primaryPhone: '3175550101', firstName: 'Test', lastName: 'Person' } }))
+  assert.equal((await run()).imported, 1); assert.equal((await crmOrders(sql)).length, 2)
+})
+
+test('little information, no end time or an all-day job still becomes an order; at most five per run', async () => {
+  const sql = await database()
+  const state = fakeWorkiz([{ id: 'JOB-BARE', status: 'Submitted', date: '2026-12-30 13:00:00', endDate: null, clientInfo: null, team: [] },
+    booked('JOB-DAY', '2026-12-31', '00:00', '00:00', { isAllDay: true }),
+    ...[1, 2, 3, 4].map(i => booked(`JOB-${i}0`, `2027-01-0${i + 3}`, '09:00', '11:00', { clientInfo: { firstName: `Client${i}`, primaryPhone: `317555030${i}` } }))])
+  const { run } = await live(sql, state)
+  const first = await run()
+  assert.equal(first.imported, 5); assert.equal(first.pendingImport.length, 1); assert.equal((await run()).imported, 1)
+  const saved = await crmOrders(sql)
+  assert.deepEqual([saved[0].customer, saved[0].phone, saved[0].address, saved[0].appliance, saved[0].window], ['Workiz client', '', '', 'Appliance repair', '1:00 PM - 3:00 PM'])
+  assert.equal(saved[1].window, '9:00 AM - 5:00 PM')
+  assert.ok((await blocks(sql)).some(block => block.window === '3:00 PM - 11:59 PM'), 'an unknown end keeps the rest of the day closed')
+  assert.equal(state.writes().length, 0)
+})
+
+test('an imported order deleted in the CRM is not brought back, and its Workiz job is left alone', async () => {
+  const sql = await database(); const state = fakeWorkiz([booked('JOB-A', '2026-12-30', '13:00', '15:00')]); const { run } = await live(sql, state)
+  await run(); await sql.query('delete from jobs'); await run()
+  assert.equal((await crmOrders(sql)).length, 0); assert.equal(state.jobs[0].status, 'Submitted')
+  assert.deepEqual(await blocks(sql), [{ date: '2026-12-30', window: '1:00 PM - 3:00 PM' }])
+})
+
+test('Workiz names of appliances become the CRM ones', () => {
+  const name = (jobType, name, description) => workiz.applianceName({ id: 'x', jobType: jobType && { name: jobType }, name, description })
+  assert.equal(name('Dishwasher'), 'Dishwasher repair'); assert.equal(name('Washing Machine'), 'Washer repair')
+  assert.equal(name('Repair', 'LG fridge'), 'Refrigerator repair'); assert.equal(name('Service', '', 'gas range does not light'), 'Oven repair')
+  assert.equal(name('Garbage disposal'), 'Garbage disposal'); assert.equal(name(), 'Appliance repair')
 })
 
 test('a new time or a cancellation in the CRM follows to Workiz', async () => {
@@ -181,11 +308,11 @@ test('a technician step that fails is finished later without a second job', asyn
 })
 
 test('when Workiz is down or the key is wrong, taken time stays taken and the owner hears about it once', async () => {
-  const sql = await database(); const state = fakeWorkiz([online('JOB-A', '2026-12-30', '13:00', '15:00')]); const { run, alerts } = await live(sql, state)
+  const sql = await database(); const state = fakeWorkiz([booked('JOB-A', '2026-12-31', '13:00', '15:00')], [{ id: 'TO-Z', startDate: '2026-12-30 13:00:00', endDate: '2026-12-30 15:00:00', status: 'approved', details: 'Dentist' }]); const { run, alerts } = await live(sql, state)
   await run()
   state.fail = () => new workiz.WorkizError(401)
   await assert.rejects(run(), /workiz_http_401/)
-  assert.equal((await blocks(sql)).length, 1); assert.equal(alerts.length, 0)
+  assert.equal((await blocks(sql)).length, 1); assert.equal((await crmOrders(sql))[0].status, 'scheduled'); assert.equal(alerts.length, 0)
   await sql.query("update workiz_sync_settings set failing_since=now()-interval '40 minutes'")
   await assert.rejects(run()); await assert.rejects(run())
   assert.equal(alerts.length, 1)
@@ -194,11 +321,11 @@ test('when Workiz is down or the key is wrong, taken time stays taken and the ow
 })
 
 test('an unfinished list never frees time', async () => {
-  const sql = await database(); const state = fakeWorkiz([online('JOB-A', '2026-12-30', '13:00', '15:00')]); const { run } = await live(sql, state)
-  await run()
+  const sql = await database(); const state = fakeWorkiz([booked('JOB-A', '2026-12-31', '13:00', '15:00')], [{ id: 'TO-Z', startDate: '2026-12-30 13:00:00', endDate: '2026-12-30 15:00:00', status: 'approved', details: 'Dentist' }]); const { run } = await live(sql, state)
+  await run(); await settled(sql)
   const { call } = state.api
   state.api.call = async (...args) => args[1].startsWith('/v2/jobs?') ? { data: [], hasMore: true } : call(...args)
-  await assert.rejects(run()); assert.equal((await blocks(sql)).length, 1)
+  await assert.rejects(run()); assert.equal((await blocks(sql)).length, 1); assert.equal((await crmOrders(sql))[0].status, 'scheduled')
 })
 
 test('time off goes both ways without echoing back', async () => {
@@ -218,13 +345,14 @@ test('time off goes both ways without echoing back', async () => {
 })
 
 test('observe mode only reads; off removes the link\'s blocks and never copies', async () => {
-  const sql = await database(); const state = fakeWorkiz([online('JOB-A', '2026-12-30', '13:00', '15:00')]); const { run } = await live(sql, state, 'observe')
+  const sql = await database(); const state = fakeWorkiz([booked('JOB-A', '2026-12-31', '13:00', '15:00'), booked('JOB-B', '2026-12-29', '13:00', '15:00', { clientInfo: { primaryPhone: '3175550101' } })], [{ id: 'TO-Z', startDate: '2026-12-30 13:00:00', endDate: '2026-12-30 15:00:00', status: 'approved', details: 'Dentist' }]); const { run, alerts } = await live(sql, state, 'observe')
   await order(sql, 'J-1')
   await sql.query("insert into availability_blocks(id,blocked_date,service_window) values('mine','2026-12-28','1:00 PM - 3:00 PM')")
   const result = await run()
-  assert.deepEqual(result.pending, ['J-1']); assert.equal(result.blocks, 1); assert.equal(result.timeOffPending, 1)
+  assert.deepEqual(result.pending, ['J-1']); assert.deepEqual(result.pendingImport, ['JOB-A']); assert.deepEqual(result.unclear, ['JOB-B']); assert.equal(alerts.length, 0)
+  assert.equal((await crmOrders(sql)).length, 1); assert.equal(result.blocks, 3); assert.equal(result.timeOffPending, 1)
   assert.equal(state.writes().length, 0); assert.equal((await blocks(sql)).length, 0)
-  await workiz.setWorkizMode(sql, 'live'); await run(); assert.equal((await blocks(sql)).length, 1)
+  await workiz.setWorkizMode(sql, 'live'); await run(); assert.equal((await blocks(sql)).length, 2); assert.equal((await crmOrders(sql)).length, 2); assert.equal(alerts.length, 1)
   await workiz.setWorkizMode(sql, 'off')
   assert.equal((await blocks(sql)).length, 0); assert.equal((await sql.query("select id from availability_blocks where id='mine'")).length, 1)
   const before = state.calls.length

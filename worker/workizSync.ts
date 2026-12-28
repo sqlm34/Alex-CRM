@@ -1,7 +1,9 @@
-// Two-way time guard between the CRM and Workiz (Developer API v2).
+// Two-way link between the CRM and Workiz (Developer API v2).
 //   CRM -> Workiz: every active order is copied as a Workiz job; a new time or a cancellation follows it.
-//   Workiz -> CRM: open Workiz jobs and Workiz time off become ordinary "Workiz" time-off rows, which the website,
-//   Emily, MCP and manual orders already respect. No client data is copied from Workiz into the CRM.
+//   Workiz -> CRM: every open Workiz job from today on becomes a CRM order; a new time or a cancellation follows it.
+//   Such orders are never enrolled in booking notifications, so the CRM sends the client nothing about them.
+//   Workiz time that is not a CRM order (time off, jobs left for the owner to look at) becomes ordinary "Workiz"
+//   time-off rows, which the website, Emily, MCP and manual orders already respect.
 //   Time off entered in the CRM is copied to Workiz as time off for the whole team.
 // Inert until WORKIZ_API_KEY exists and the owner chooses a mode with POST /api/workiz-sync.
 // Never log the key, request bodies or Workiz error text.
@@ -14,10 +16,11 @@ export type Sql = { query(text: string, values?: unknown[]): Promise<Record<stri
 export type WorkizMode = 'off' | 'observe' | 'live'
 type Interval = { start: number; end: number }
 type Order = { id: string; customer: string; phone: string; email: string | null; address: string; appliance: string; issue: string; date: string; window: string; status: string }
-type Link = { job_id: string; workiz_id: string | null; origin: string; state: string; pushed_key: string | null; attempts: number; due: string; alerted: string; present: string }
+type Link = { job_id: string; workiz_id: string | null; origin: string; state: string; pushed_key: string | null; attempts: number; due: string; quiet: string; alerted: string; present: string }
 export type WorkizJob = {
-  id: string; status?: string; date?: string | null; endDate?: string | null; isAllDay?: boolean; isScheduled?: boolean
-  description?: string | null; clientInfo?: { primaryPhone?: string; secondaryPhone?: string; addressDetails?: Record<string, unknown> } | null
+  id: string; serialId?: number; name?: string | null; status?: string; date?: string | null; endDate?: string | null; isAllDay?: boolean; isScheduled?: boolean
+  description?: string | null; jobType?: { name?: string } | null
+  clientInfo?: { firstName?: string; lastName?: string; companyName?: string; email?: string; primaryPhone?: string; secondaryPhone?: string; addressDetails?: Record<string, unknown> } | null
   team?: { id: string }[]
 }
 export type WorkizTimeOff = { id: string; startDate?: string; endDate?: string; status?: string; details?: string | null; isAllDay?: boolean }
@@ -34,6 +37,8 @@ const timeZone = 'America/Indianapolis'
 const horizonDays = 60
 const writesPerRun = 3 // keeps one run well inside the Worker subrequest limit
 const timeOffWritesPerRun = 5
+const importsPerRun = 5
+const lookupsPerRun = 3
 const timeOffMarker = 'CRM time off '
 const blockPrefix = 'workiz:'
 const pageSize = 100
@@ -189,14 +194,21 @@ export function parseAddress(value: string) {
   return { address, city, zipCode }
 }
 
-/** Finds a job that is already the same visit: our own marker first, then same phone, day and overlapping time. */
+const jobPhones = (job: WorkizJob) => [job.clientInfo?.primaryPhone, job.clientInfo?.secondaryPhone].map(digits).filter(phone => phone.length === 10)
+const jobClient = (job: WorkizJob) => [job.clientInfo?.firstName, job.clientInfo?.lastName].map(part => String(part ?? '').trim()).filter(Boolean).join(' ')
+const plainName = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+function sameClient(order: Pick<Order, 'phone' | 'customer'>, job: WorkizJob) {
+  const name = plainName(order.customer ?? '')
+  return jobPhones(job).includes(digits(order.phone)) || (name !== '' && name === plainName(jobClient(job)))
+}
+const markedOrder = (job: WorkizJob) => String(job.description ?? '').split(/\r?\n/).map(line => line.trim().match(/^CRM order (\S+)$/)?.[1]).find(Boolean)
+
+/** Finds a job that is already the same visit: our own marker first, then same client, day and overlapping time. */
 export function findCopy(order: Order, jobs: WorkizJob[], used: Set<string>) {
-  const own = jobs.find(job => String(job.description ?? '').split(/\r?\n/).some(line => line.trim() === marker(order.id)))
+  const own = jobs.find(job => markedOrder(job) === order.id)
   if (own) return own
-  const phone = digits(order.phone)
-  if (phone.length !== 10) return undefined
   return jobs.find(job => {
-    if (used.has(job.id) || ![job.clientInfo?.primaryPhone, job.clientInfo?.secondaryPhone].some(item => digits(item) === phone)) return false
+    if (used.has(job.id) || !sameClient(order, job)) return false
     const busy = busyTime(job)
     return busy?.date === order.date && intervals(order.window).some(item => overlaps(item, busy))
   })
@@ -222,6 +234,105 @@ export function chooseJobType(types: { id: string; name: string }[], appliance: 
   return (types.find(type => type.name.trim().toLowerCase() === wanted)
     ?? types.find(type => word && type.name.toLowerCase().includes(word))
     ?? types.find(type => /repair|service/i.test(type.name)) ?? types[0])?.id
+}
+
+// ---------- Workiz jobs that become orders ----------
+/** The visit time for the CRM. A job without a usable end gets two hours; the rest of that day stays held as "Workiz" time. */
+export function importSlot(job: WorkizJob): (Interval & { date: string }) | null {
+  const busy = busyTime(job)
+  if (!busy) return null
+  if (job.isAllDay) return { date: busy.date, start: 540, end: 1020 }
+  const end = workizTime(job.endDate)
+  const known = end && end.date === busy.date && end.minutes > busy.start
+  return { ...busy, end: known ? busy.end : Math.min(busy.start + 120, 1439) }
+}
+const slotWindow = (slot: Interval) => `${formatTime(slot.start)} - ${formatTime(slot.end)}`
+const slotKey = (slot: Interval & { date: string }) => `${slot.date}|${slotWindow(slot)}`
+function sameTime(order: Pick<Order, 'date' | 'window'>, slot: Interval & { date: string }) {
+  const list = intervals(order.window)
+  return order.date === slot.date && list.length > 0 && list[0].start === slot.start && Math.max(...list.map(item => item.end)) === slot.end
+}
+
+export function applianceName(job: WorkizJob) {
+  const kinds: [RegExp, string][] = [[/dish\s*washer/i, 'Dishwasher repair'], [/washer|washing/i, 'Washer repair'], [/dryer/i, 'Dryer repair'],
+    [/oven|range|stove|cooktop/i, 'Oven repair'], [/refrigerator|fridge|freezer|ice\s*maker/i, 'Refrigerator repair']]
+  for (const text of [job.jobType?.name, job.name, job.description]) {
+    const kind = kinds.find(([pattern]) => pattern.test(String(text ?? '')))
+    if (kind) return kind[1]
+  }
+  return String(job.jobType?.name || job.name || 'Appliance repair').trim()
+}
+
+/** Whatever Workiz knows is carried over; a missing phone or address never keeps a visit out of the CRM. */
+export function crmOrder(job: WorkizJob, slot: Interval & { date: string }) {
+  const place = job.clientInfo?.addressDetails ?? {}
+  const text = (key: string) => String(place[key] ?? '').trim()
+  const unit = text('unit')
+  const state = text('state').replace(/^indiana$/i, 'IN')
+  const phone = jobPhones(job)[0]
+  const lat = Number(place.latitude), lng = Number(place.longitude)
+  const located = lat > 24 && lat < 50 && lng > -125 && lng < -66
+  return {
+    customer: jobClient(job) || String(job.clientInfo?.companyName ?? '').trim() || 'Workiz client',
+    phone: phone ? `+1${phone}` : String(job.clientInfo?.primaryPhone ?? '').trim(),
+    email: String(job.clientInfo?.email ?? '').trim() || null,
+    address: [text('address'), unit && (/^\d*[a-z]?$/i.test(unit) ? `Unit ${unit}` : unit), text('city'), `${state} ${text('zipCode')}`.trim()].filter(Boolean).join(', '),
+    appliance: applianceName(job), issue: String(job.description ?? '').trim(),
+    details: `From Workiz${job.serialId ? `, job ${job.serialId}` : ''}`,
+    service_date: slot.date, service_window: slotWindow(slot), lat: located ? lat : null, lng: located ? lng : null,
+  }
+}
+
+/** 'done': already finished in the CRM. 'unclear': the CRM may hold this same visit at another time, so a person has to look. */
+export function importDecision(job: WorkizJob, slot: Interval & { date: string }, visits: Order[], linked: Set<string>, wasUnclear: boolean): 'import' | 'done' | 'unclear' {
+  const near = visits.filter(visit => visit.date === slot.date && sameClient(visit, job))
+  const open = near.filter(visit => !linked.has(visit.id))
+  const overlapping = (visit: Order) => intervals(visit.window).some(item => overlaps(item, slot))
+  if (open.some(visit => visit.status === 'complete' && overlapping(visit))) return 'done'
+  if (open.some(visit => isActive(visit.status) || (visit.status === 'canceled' && overlapping(visit)))) return 'unclear'
+  return wasUnclear && near.some(visit => isActive(visit.status)) ? 'unclear' : 'import'
+}
+
+const newOrderId = () => `J-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`
+
+/** Order and link are written by one statement, so a crash can leave neither half. Returns nothing if the visit appeared meanwhile. */
+async function insertOrder(sql: Sql, job: WorkizJob, slot: Interval & { date: string }) {
+  const id = newOrderId()
+  const order = crmOrder(job, slot)
+  const [row] = await sql.query(`with link as (
+      insert into workiz_links(job_id,workiz_id,origin,state,pushed_key)
+      select $1::text,$2::text,'imported','linked',$3::text
+      where exists(select 1 from workiz_sync_settings where mode='live')
+        and not exists(select 1 from jobs j where left(j.service_date::text,10)=$4::text and coalesce(j.status,'') not in('complete','canceled')
+          and right(regexp_replace(j.phone,'[^0-9]','','g'),10)=$5::text and not exists(select 1 from workiz_links l where l.job_id=j.id))
+      on conflict do nothing returning job_id
+    )
+    insert into jobs(id,customer,phone,email,address,appliance,issue,details,job_text,service_date,service_window,status,invoice,paid,
+      finance_items,payments,model_photo_attachments,lat,lng,created_by_user_id,booking_source)
+    select link.job_id,o.customer,o.phone,o.email,o.address,o.appliance,o.issue,o.details,'',o.service_date,o.service_window,'scheduled',0,false,
+      '[]'::jsonb,'[]'::jsonb,'[]'::jsonb,o.lat,o.lng,null,null
+    from link cross join jsonb_to_record($6::jsonb) as o(customer text,phone text,email text,address text,appliance text,issue text,details text,
+      service_date date,service_window text,lat double precision,lng double precision)
+    returning id`, [id, job.id, slotKey(slot), slot.date, jobPhones(job)[0] ?? 'none', JSON.stringify(order)])
+  return row ? { id, customer: order.customer, phone: order.phone, email: order.email, address: order.address, appliance: order.appliance,
+    issue: order.issue, date: slot.date, window: order.service_window, status: 'scheduled' } satisfies Order : undefined
+}
+
+/** Changes the CRM order only if nobody changed it in the CRM since the link last looked. */
+async function followOrder(sql: Sql, order: Order, slot: (Interval & { date: string }) | 'canceled') {
+  const [row] = slot === 'canceled'
+    ? await sql.query(`with changed as (
+        update jobs set status='canceled' where id=$1 and left(service_date::text,10)=$2 and service_window=$3 and status in('new','scheduled')
+          and coalesce(paid,false)=false and coalesce(jsonb_array_length(payments),0)=0 returning id
+      )
+      update workiz_links set pushed_key='canceled', updated_at=now() where job_id in(select id from changed) returning job_id`, [order.id, order.date, order.window])
+    : await sql.query(`with changed as (
+        update jobs set service_date=$4::date, service_window=$5 where id=$1 and left(service_date::text,10)=$2 and service_window=$3
+          and status not in('complete','canceled') returning id
+      )
+      update workiz_links set pushed_key=$6, updated_at=now() where job_id in(select id from changed) returning job_id`,
+    [order.id, order.date, order.window, slot.date, slotWindow(slot), slotKey(slot)])
+  return Boolean(row)
 }
 
 // ---------- Workiz reads ----------
@@ -258,7 +369,7 @@ export async function ensureWorkizTables(sql: Sql) {
     lease_until timestamptz, last_run_at timestamptz, last_ok_at timestamptz, failing_since timestamptz,
     failure_alerted_at timestamptz, last_error text, summary text)`)
   await sql.query(`create table if not exists workiz_links(
-    job_id text primary key, workiz_id text unique, origin text not null check(origin in('created','matched')),
+    job_id text primary key, workiz_id text unique, origin text not null check(origin in('created','matched','imported')),
     state text not null check(state in('creating','assigning','linked')), pushed_key text, attempts integer not null default 0,
     next_attempt_at timestamptz not null default now(), last_error text, alerted_at timestamptz,
     created_at timestamptz not null default now(), updated_at timestamptz not null default now())`)
@@ -267,7 +378,7 @@ export async function ensureWorkizTables(sql: Sql) {
 
 export async function setWorkizMode(sql: Sql, mode: WorkizMode) {
   await ensureWorkizTables(sql)
-  await sql.query('update workiz_sync_settings set mode=$1, failing_since=null, failure_alerted_at=null, last_error=null where singleton', [mode])
+  await sql.query('update workiz_sync_settings set mode=$1, failing_since=null, failure_alerted_at=null, last_error=null, summary=null where singleton', [mode])
   // Only live mode may hold CRM time. Links stay, so switching back on never copies an order twice.
   if (mode !== 'live') await sql.query("delete from availability_blocks where id like 'workiz:%'")
 }
@@ -299,10 +410,11 @@ async function settle(sql: Sql, link: string, pushedKey: string) {
 export async function syncWorkiz(sql: Sql, deps: SyncDeps, minimumGapSeconds = 0) {
   const [settings] = await sql.query(`update workiz_sync_settings set lease_until=now()+interval '3 minutes', last_run_at=now()
     where singleton and mode<>'off' and (lease_until is null or lease_until<now())
-      and (last_run_at is null or last_run_at<=now()-make_interval(secs=>$1::int)) returning mode`, [minimumGapSeconds])
+      and (last_run_at is null or last_run_at<=now()-make_interval(secs=>$1::int)) returning mode, summary`, [minimumGapSeconds])
   if (!settings) return { skipped: true as const }
   try {
-    const summary = await run(sql, deps, settings.mode === 'live')
+    const before = settings.summary ? JSON.parse(String(settings.summary)) as Checked : {}
+    const summary = await run(sql, deps, settings.mode === 'live', { unclear: before.unclear ?? [], told: before.told ?? [] })
     await sql.query(`update workiz_sync_settings set lease_until=null, last_ok_at=now(), failing_since=null, failure_alerted_at=null, last_error=null, summary=$1 where singleton`, [JSON.stringify(summary)])
     return { skipped: false as const, ...summary }
   } catch (error) {
@@ -316,20 +428,24 @@ export async function syncWorkiz(sql: Sql, deps: SyncDeps, minimumGapSeconds = 0
   }
 }
 
-async function run(sql: Sql, { api, now = () => new Date(), alert }: SyncDeps, live: boolean) {
+/** Jobs a person has to look at, and those the owner was already told about. */
+type Checked = { unclear?: string[]; told?: string[] }
+async function run(sql: Sql, { api, now = () => new Date(), alert }: SyncDeps, live: boolean, before: Required<Checked>) {
   const today = businessDate(now())
-  let jobs = await listAll(api, `/v2/jobs?isOpen=true&dateProperty=date&dateOperator=between&date=${today}_${addDays(today, horizonDays)}`) as WorkizJob[]
+  const range = `dateProperty=date&dateOperator=between&date=${today}_${addDays(today, horizonDays)}`
+  let jobs = await listAll(api, `/v2/jobs?isOpen=true&${range}`) as WorkizJob[]
   jobs = jobs.filter(job => job?.id && !/^(?:canceled|done)$/i.test(job.status ?? ''))
-  const orders = await sql.query(`select j.id, j.customer, j.phone, j.email, j.address, j.appliance, j.issue,
+  const visits = await sql.query(`select j.id, j.customer, j.phone, j.email, j.address, j.appliance, j.issue,
       left(j.service_date::text,10) as date, j.service_window as window, coalesce(j.status,'') as status
-    from jobs j left join workiz_links l on l.job_id=j.id
-    where left(j.service_date::text,10)>=$1 and (coalesce(j.status,'') not in('complete','canceled') or l.job_id is not null)
-    order by j.service_date, j.id`, [today]) as Order[]
+    from jobs j where left(j.service_date::text,10)>=$1 order by j.service_date, j.id`, [today]) as Order[]
   const links = new Map((await sql.query(`select job_id, workiz_id, origin, state, pushed_key, attempts::text,
-      case when next_attempt_at<=now() then 'yes' else 'no' end as due, case when alerted_at is null then 'no' else 'yes' end as alerted,
+      case when next_attempt_at<=now() then 'yes' else 'no' end as due, case when updated_at<now()-interval '2 minutes' then 'yes' else 'no' end as quiet, case when alerted_at is null then 'no' else 'yes' end as alerted,
       case when exists(select 1 from jobs j where j.id=l.job_id) then 'yes' else 'no' end as present from workiz_links l`) as Link[]).map(link => [link.job_id, link]))
+  const orders = visits.filter(order => isActive(order.status) || links.has(order.id))
+  const linked = new Set([...links.values()].flatMap(link => link.workiz_id ? [link.job_id] : []))
   const used = new Set([...links.values()].flatMap(link => link.workiz_id ? [link.workiz_id] : []))
-  const summary = { workizOpen: jobs.length, matched: 0, created: 0, moved: 0, canceled: 0, failed: 0, waiting: 0, blocks: 0, timeOffAdded: 0, timeOffRemoved: 0, timeOffPending: 0, pending: [] as string[] }
+  const summary = { workizOpen: jobs.length, matched: 0, created: 0, moved: 0, canceled: 0, failed: 0, waiting: 0, blocks: 0, timeOffAdded: 0, timeOffRemoved: 0, timeOffPending: 0, pending: [] as string[],
+    imported: 0, followed: 0, pendingImport: [] as string[], unclear: [] as string[], told: [] as string[] }
   let writes = 0
   let types: { id: string; name: string }[] | undefined
   let tech: string | undefined
@@ -350,19 +466,75 @@ async function run(sql: Sql, { api, now = () => new Date(), alert }: SyncDeps, l
     }
   }
 
+  // Orders that came from Workiz follow a new time or a cancellation made there, unless the CRM side was changed too.
+  // Two quiet minutes after a write keep an old Workiz answer from undoing it.
+  let lookups = 0
+  let closed: WorkizJob[] | undefined
+  for (const order of orders) {
+    const link = links.get(order.id)
+    if (link?.origin !== 'imported' || !isActive(order.status) || link.pushed_key !== orderKey(order) || link.quiet !== 'yes') continue
+    let job = jobs.find(item => item.id === link.workiz_id)
+    let gone = false
+    if (!job) {
+      closed ??= await listAll(api, `/v2/jobs?isOpen=false&${range}`) as WorkizJob[]
+      job = closed.find(item => item.id === link.workiz_id)
+      if (!job) { // moved far away, or deleted
+        if (lookups++ >= lookupsPerRun) continue
+        try { job = await api.call('GET', `/v2/jobs/${encodeURIComponent(link.workiz_id!)}`) as WorkizJob }
+        catch (error) { if (error instanceof WorkizError && error.status === 404) gone = true; else throw error }
+      }
+      if (!gone && /^done$/i.test(job?.status ?? '')) continue
+      gone ||= /^canceled$/i.test(job?.status ?? '')
+    }
+    const slot = gone ? 'canceled' as const : job ? importSlot(job) : null
+    if (!slot || (slot !== 'canceled' && (slot.date < today || sameTime(order, slot)))) continue
+    if (!live) { summary.pendingImport.push(link.workiz_id!); continue }
+    if (!await followOrder(sql, order, slot)) continue
+    summary.followed++
+    if (slot === 'canceled') { order.status = 'canceled'; link.pushed_key = 'canceled' }
+    else { order.date = slot.date; order.window = slotWindow(slot); link.pushed_key = slotKey(slot) }
+  }
+
+  // First recognise visits that are in both systems, then bring Workiz visits in, and only then copy orders out.
+  for (const order of orders) {
+    if (linked.has(order.id) || !isActive(order.status)) continue
+    const copy = findCopy(order, jobs, used)
+    if (!copy) continue
+    summary.matched++
+    used.add(copy.id)
+    linked.add(order.id)
+    if (live) await sql.query(`insert into workiz_links(job_id,workiz_id,origin,state,pushed_key) values($1,$2,'matched','linked',$3)
+      on conflict(job_id) do update set workiz_id=excluded.workiz_id, state='linked', pushed_key=excluded.pushed_key, attempts=0, last_error=null, alerted_at=null, updated_at=now()`, [order.id, copy.id, orderKey(order)])
+  }
+  const imports: { job: WorkizJob; slot: Interval & { date: string } }[] = []
+  for (const job of jobs) {
+    if (used.has(job.id) || markedOrder(job)) continue
+    const slot = importSlot(job)
+    if (!slot || slot.date < today) continue
+    const decision = importDecision(job, slot, visits, linked, before.unclear.includes(job.id))
+    if (decision === 'import') imports.push({ job, slot })
+    if (decision !== 'unclear') continue
+    // Both times stay taken until a person decides. The email goes out once and is tried again if it could not be sent.
+    summary.unclear.push(job.id)
+    if (before.told.includes(job.id) || (live && await notify(alert, 'Please check one client', `${jobClient(job) || 'A client'} is in Workiz on ${slot.date}, ${slotWindow(slot)}, and in the CRM on the same day at another time or as canceled. It may be the same visit, so it was not copied into the CRM. Both times stay closed for booking. Cancel the one that is wrong. If the Workiz visit is right and is still not in the CRM after ten minutes, add it there by hand.`))) summary.told.push(job.id)
+  }
+  // Remembered before anything is copied out, so a run that breaks off later can't take the same visit for a new one.
+  if (live && summary.unclear.length) await sql.query('update workiz_sync_settings set summary=$1 where singleton', [JSON.stringify(summary)])
+  for (const { job, slot } of imports) {
+    if (!live || summary.imported >= importsPerRun) { summary.pendingImport.push(job.id); continue }
+    const order = await insertOrder(sql, job, slot)
+    if (!order) { summary.pendingImport.push(job.id); continue }
+    orders.push(order)
+    used.add(job.id)
+    linked.add(order.id)
+    summary.imported++
+  }
+
   for (const order of orders) {
     const link = links.get(order.id)
     const active = isActive(order.status)
     if (!link?.workiz_id) {
-      if (!active) continue
-      const copy = findCopy(order, jobs, used)
-      if (copy) {
-        summary.matched++
-        used.add(copy.id)
-        if (live) await sql.query(`insert into workiz_links(job_id,workiz_id,origin,state,pushed_key) values($1,$2,'matched','linked',$3)
-          on conflict(job_id) do update set workiz_id=excluded.workiz_id, state='linked', pushed_key=excluded.pushed_key, attempts=0, last_error=null, alerted_at=null, updated_at=now()`, [order.id, copy.id, orderKey(order)])
-        continue
-      }
+      if (!active || linked.has(order.id)) continue // linked: matched or imported in this same run
       if (link && link.due !== 'yes') { summary.waiting++; continue }
       if (!live || writes >= writesPerRun) { summary.pending.push(order.id); continue }
       if (!link) await sql.query("insert into workiz_links(job_id,origin,state) values($1,'created','creating') on conflict do nothing", [order.id])
@@ -409,10 +581,10 @@ async function run(sql: Sql, { api, now = () => new Date(), alert }: SyncDeps, l
   }
 
   const until = addDays(today, horizonDays)
-  const closed = await sql.query(`select left(blocked_date::text,10) as date, case when all_day then null else service_window end as window
+  const daysOff = await sql.query(`select left(blocked_date::text,10) as date, case when all_day then null else service_window end as window
     from availability_blocks where id not like 'workiz:%' and blocked_date::date between $1::date and $2::date order by blocked_date`, [today, until]) as TimeOff[]
   const away = await listAll(api, `/v2/timeoff?baseDate=${encodeURIComponent(`${addDays(today, -31)} 00:00:00`)}&timeline=next`) as WorkizTimeOff[]
-  const plan = planTimeOff(closed.map(item => ({ date: item.date, window: item.window || null })), away, today, until)
+  const plan = planTimeOff(daysOff.map(item => ({ date: item.date, window: item.window || null })), away, today, until)
   const changes = [
     ...plan.remove.map(item => async () => { await api.call('DELETE', `/v2/timeoff/${encodeURIComponent(item.id)}`); summary.timeOffRemoved++ }),
     ...plan.add.map(({ details, item }) => async () => {
