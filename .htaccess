@@ -1,6 +1,6 @@
 <IfModule mod_headers.c>
   Header set X-Robots-Tag "noindex, nofollow, noarchive, nosnippet, noimageindex"
-  <FilesMatch "^(index\.html|manifest\.webmanifest)$">
+  <FilesMatch "^(index\.html|booking\.html|manifest\.webmanifest)$">
     Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
     Header set Pragma "no-cache"
     Header set Expires "0"
@@ -13,6 +13,8 @@ DirectoryIndex index.html index.php
   RewriteEngine On
   RewriteBase /
   RewriteRule ^index\.html$ - [L]
+  # The public booking page keeps its own bundle
+  RewriteRule ^booking/?$ /booking.html [L]
   RewriteRule ^api(/|$) - [R=404,L]
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
