@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Archive, BookOpen, ChevronDown, Minus, MoreVertical, Pencil, Plus, Search, X } from 'lucide-react'
+import { ArrowLeft, Archive, BookOpen, ChevronRight, Minus, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import type { FinanceItem, PriceBookItem } from './App'
 import { pricingVersionForLabel, maxBasePriceCents, salePriceFromBase } from './itemPricing'
 import './FinanceItemsPanel.css'
@@ -16,6 +16,8 @@ type Props = {
   isOwner: boolean
   disabled: boolean
   catalogEditorOpen: boolean
+  openBook?: boolean
+  onBookOpened?: () => void
   backRef: RefObject<(() => boolean) | null>
   normalizeItem: (item: Partial<FinanceItem>) => FinanceItem
   onCommit: (items: FinanceItem[]) => Promise<boolean>
@@ -30,8 +32,6 @@ export function FinanceItemsPanel(props: Props) {
   const [draft, setDraft] = useState<FinanceItem | null>(null)
   const [existing, setExisting] = useState(false)
   const [search, setSearch] = useState('')
-  const [expanded, setExpanded] = useState(true)
-  const [menu, setMenu] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const busyRef = useRef(false)
@@ -46,7 +46,7 @@ export function FinanceItemsPanel(props: Props) {
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const close = () => {
     if (busyRef.current) return
-    setView(null); setDraft(null); setError(''); setMenu(null)
+    setView(null); setDraft(null); setError('')
     requestAnimationFrame(() => opener.current?.focus())
   }
   const back = () => {
@@ -101,6 +101,13 @@ export function FinanceItemsPanel(props: Props) {
     return () => window.removeEventListener('keydown', key, true)
   }, [open, catalogEditorOpen])
 
+  const { openBook, onBookOpened } = props
+  useEffect(() => {
+    if (!openBook) return
+    setView('book'); setError('')
+    onBookOpened?.()
+  }, [openBook, onBookOpened])
+
   const choose = (item?: PriceBookItem) => {
     const base = item?.unitPriceCents ?? 0
     if (base > maxBasePriceCents) { setError('Base price is outside the supported range'); return }
@@ -135,7 +142,7 @@ export function FinanceItemsPanel(props: Props) {
   }
   const remove = async (item: FinanceItem) => {
     if (!window.confirm(`Delete ${item.label || 'item'}?`)) return
-    if (await commit(items.filter(row => row.id !== item.id)) && alive.current) setMenu(null)
+    if (await commit(items.filter(row => row.id !== item.id)) && alive.current) close()
   }
   const visible = catalog.filter(item => (item.active || isOwner) && `${item.name} ${item.category} ${item.description}`.toLowerCase().includes(search.toLowerCase()))
   const rates = [...new Set(items.filter(item => item.taxable).map(item => item.taxRateBps ?? 0))]
@@ -143,29 +150,23 @@ export function FinanceItemsPanel(props: Props) {
 
   return <>
     <section className="fi-items">
-      <header className="fi-section-head">
-        <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><ChevronDown size={20} />Items ({items.length})</button>
-        <button type="button" aria-label="Add item" title="Add item" disabled={disabled || busy} onClick={event => { opener.current = event.currentTarget; setView('book'); setError('') }}><Plus size={23} /></button>
-      </header>
-      {expanded && <>
-        {items.map(item => <article className="fi-row" key={item.id}>
-          <div className="fi-row-copy"><strong>{item.label || 'Item'}</strong><b>{money(item.lineTotalCents ?? Math.round(item.amount * 100))}</b>
-            <span>{item.quantity ?? 1} × {money(item.unitPriceCents ?? Math.round(item.amount * 100))}</span>
-            {item.taxable && <small className="fi-taxable">Taxable</small>}
-          </div>
-          <div className="fi-actions"><button type="button" title="Item actions" aria-label={`Actions for ${item.label || 'item'}`} aria-expanded={menu === item.id} onClick={() => setMenu(menu === item.id ? null : item.id)}><MoreVertical size={21} /></button>
-            {menu === item.id && <div className="fi-menu"><button type="button" disabled={busy || disabled} onClick={event => { opener.current = event.currentTarget.closest('.fi-actions')?.querySelector('button') ?? event.currentTarget; editReturn.current = null; setDraft({ ...item }); setExisting(true); setView('edit'); setMenu(null); setError('') }}>Edit</button><button type="button" disabled={busy || disabled} onClick={() => void remove(item)}>Delete</button></div>}
-          </div>
-        </article>)}
-        {!items.length && <p className="fi-empty">No items</p>}
-        <dl className="fi-totals">
-          <div><dt>Subtotal</dt><dd>{money(props.summary.subtotal)}</dd></div>
-          <div><dt>Tax rate {rates.length > 1 ? 'Multiple' : `${((rates[0] ?? 0) / 100).toFixed(2)}%`}</dt><dd>{money(props.summary.tax)}</dd></div>
-          <div><dt>Discount</dt><dd>{money(props.summary.discount)}</dd></div>
-          <div className="fi-total"><dt>Total</dt><dd>{money(props.summary.total)}</dd></div>
-          <div><dt>Due</dt><dd>{money(props.summary.due)}</dd></div>
-        </dl>
-      </>}
+      <h2>Work and parts<button type="button" className="ui-link" aria-label="Add item" disabled={disabled || busy} onClick={event => { opener.current = event.currentTarget; setView('book'); setError('') }}><Plus size={19} />Add</button></h2>
+      {items.map(item => <button type="button" className="ui-line fi-row" key={item.id} aria-label={`Actions for ${item.label || 'item'}`} disabled={busy || disabled} onClick={event => {
+        opener.current = event.currentTarget
+        editReturn.current = 'detail'
+        setDraft({ ...item }); setExisting(true); setView('detail'); setError('')
+      }}>
+        <span>{item.label || 'Item'}<small>{item.quantity ?? 1} × {money(item.unitPriceCents ?? Math.round(item.amount * 100))}{item.discountCents ? `, discount ${money(item.discountCents)}` : ''}{item.taxable ? ', taxable' : ''}</small></span>
+        <b>{money(item.lineTotalCents ?? Math.round(item.amount * 100))}</b>
+        <ChevronRight size={20} aria-hidden="true" />
+      </button>)}
+      {!items.length && <p className="ui-none">Add labor, the service call or parts from your price book.</p>}
+      {items.length ? <dl className="ui-totals">
+        <div><dt>Subtotal</dt><dd>{money(props.summary.subtotal)}</dd></div>
+        {props.summary.discount ? <div><dt>Discount</dt><dd>-{money(props.summary.discount)}</dd></div> : null}
+        {props.summary.tax ? <div><dt>Tax {rates.length > 1 ? '(several rates)' : `${((rates[0] ?? 0) / 100).toFixed(2)}%`}</dt><dd>{money(props.summary.tax)}</dd></div> : null}
+        <div className="total"><dt>Total</dt><dd>{money(props.summary.total)}</dd></div>
+      </dl> : null}
       {!view && error && <p role="alert">{error}</p>}
     </section>
     {view && createPortal(<div className="fi-overlay" onClick={event => { if (event.target === event.currentTarget && !catalogEditorOpen) back() }}>
@@ -184,7 +185,7 @@ export function FinanceItemsPanel(props: Props) {
         </> : view === 'edit' && draft ? <ItemEditor key={draft.id} item={draft} isNew={!existing} isOwner={isOwner} backRef={editorBack} onCancel={() => editReturn.current ? setView(editReturn.current) : close()} onSave={item => { setDraft(normalizeItem(item)); setView('detail') }} /> : draft && <>
           <header className="fi-header"><button aria-label="Back" type="button" disabled={busy} onClick={back}><ArrowLeft /></button><span /><button type="button" disabled={busy} onClick={() => { editReturn.current = 'detail'; setView('edit') }}><Pencil size={18} />Edit</button></header>
           <div className="fi-scroll fi-selected"><h3>{draft.label || 'Item'}</h3>{draft.description && <p>{draft.description}</p>}<div className="fi-price-quantity"><strong>{money(sale)}</strong><div className="fi-stepper"><button aria-label="Decrease quantity" type="button" disabled={busy || (draft.quantity ?? 1) <= 1} onClick={() => setDraft(normalizeItem({ ...draft, quantity: Math.max(1, (draft.quantity ?? 1) - 1) }))}><Minus size={19} /></button><output aria-label="Quantity">{draft.quantity ?? 1}</output><button aria-label="Increase quantity" type="button" disabled={busy || (draft.quantity ?? 1) >= 9999.999} onClick={() => setDraft(normalizeItem({ ...draft, quantity: (draft.quantity ?? 1) + 1 }))}><Plus size={19} /></button></div></div>{draft.taxable && <small className="fi-taxable">Taxable</small>}</div>
-          <footer className="fi-footer"><button className="primary-action" type="button" disabled={busy || disabled || !draft.label.trim()} onClick={() => void save()}>{busy ? 'Saving...' : `${existing ? 'Save to job' : 'Add to job'} (${money(draft.lineTotalCents ?? Math.round(draft.amount * 100))})`}</button></footer>
+          <footer className="fi-footer">{existing ? <button className="danger" type="button" disabled={busy || disabled} onClick={() => void remove(draft)}><Trash2 size={18} />Delete</button> : null}<button className="primary-action" type="button" disabled={busy || disabled || !draft.label.trim()} onClick={() => void save()}>{busy ? 'Saving...' : `${existing ? 'Save to job' : 'Add to job'} (${money(draft.lineTotalCents ?? Math.round(draft.amount * 100))})`}</button></footer>
         </>}
         {error && <p className="fi-error" role="alert">{error}</p>}
       </div>

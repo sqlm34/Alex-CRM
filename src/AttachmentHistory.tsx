@@ -25,14 +25,15 @@ export function AttachmentHistory({ jobId, token, onOpen }: {
     })
     return () => controller.abort()
   }, [jobId, token, attempt])
-  return <section aria-label="Attachment history">
-    <h3>Attachment history</h3>
-    {error ? <><p role="alert">{error}</p><button type="button" className="secondary-action" onClick={() => setAttempt(value => value + 1)}>Retry</button></> : !loaded ? <p role="status">Loading history...</p> : files.length ? files.map(file => (
-      <article className="receipt-entry" key={file.id}>
-        <strong>{file.display_name || file.original_filename}</strong>
-        <small>Hidden from Attachments: {file.hidden_at ? new Date(file.hidden_at).toLocaleString('en-US') : ''}</small>
-        <button type="button" className="secondary-action" onClick={() => onOpen(file)}><FileImage size={16} />View file</button>
+  if (loaded && !files.length) return null
+  return <section className="attachment-history" aria-label="Attachment history">
+    <h2>Hidden files</h2>
+    {error ? <><p role="alert">{error}</p><button type="button" className="secondary-action" onClick={() => setAttempt(value => value + 1)}>Retry</button></> : !loaded ? <p role="status">Loading history...</p> : files.map(file => (
+      <article className="ui-line" key={file.id}>
+        <FileImage size={22} aria-hidden="true" />
+        <span>{file.display_name || file.original_filename}<small>Hidden {file.hidden_at ? new Date(file.hidden_at).toLocaleString('en-US') : ''}</small></span>
+        <button type="button" className="ui-link" onClick={() => onOpen(file)}>View</button>
       </article>
-    )) : <p>No archived attachments</p>}
+    ))}
   </section>
 }

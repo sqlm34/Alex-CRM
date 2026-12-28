@@ -1,3 +1,4 @@
+import { BottomTabs, Sheet, WeekStrip, closeTopSheet, dayHeading, useMedia } from './crmUi'
 import { paymentReview } from './paymentReview'
 import { Autocomplete, useJsApiLoader } from '@react-google-maps/api'
 import { NestwiseSync } from './NestwiseSync'
@@ -5,7 +6,7 @@ import { scheduleTimelineRows, withTimeOffDates } from './schedule-time-off'
 import { bookingCalendarFile } from '../shared/bookingCalendar'
 import { BookingConfirmationDialog } from './BookingConfirmationDialog'
 import { useBookingStep } from './useBookingStep'
-import { JobEtaButton } from './JobEtaButton'
+import { CustomerMessageSheet, useCustomerMessage } from './CustomerMessage'
 import { ReceiptCosts } from './ReceiptCosts'
 import { PartsVoice } from './PartsVoice'
 import { StatisticsPage } from './StatisticsPage'
@@ -17,56 +18,68 @@ import { AttachmentHistory } from './AttachmentHistory'
 import { App as CapacitorApp } from '@capacitor/app'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import {
+  Archive,
   ArrowLeft,
-  ChartNoAxesCombined,
-  Bot,
-  Headphones,
+  Banknote,
+  BookOpen,
   CalendarDays,
-  CalendarPlus,
+  CalendarOff,
+  Camera,
+  ChartNoAxesColumn,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ClipboardList,
+  Clock3,
   CreditCard,
+  Download,
+  Eye,
   FileText,
+  Headphones,
+  Headset,
   Image as ImageIcon,
+  Link2,
   LogOut,
-  Mail,
   MapPin,
-  Menu,
   MessageSquare,
   MoreHorizontal,
+  Navigation,
+  Package,
   Paperclip,
+  Pencil,
   Phone,
+  Play,
   PlayCircle,
   Plus,
   Power,
+  ReceiptText,
   RefreshCw,
-  Download,
+  RotateCcw,
+  ScanLine,
   Search,
+  Send,
   Settings,
   Smartphone,
-  Tag,
+  Star,
   Trash2,
-  Truck,
   Upload,
   UserPlus,
   UserRound,
   UsersRound,
-  Wrench,
+  Video,
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Dispatch, FormEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject, SetStateAction } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import './App.css'
+import './redesign.css'
 import { isItemPricingVersion, itemSalePrice } from './itemPricing'
 import { jobSourceLabel, currentBookingSource, normalizeBookingSource, type BookingSource } from './bookingSource'
 import { bookingReferrerWithoutGoogleToken, prepareGoogleActionsAttribution } from './googleActionsAttribution'
 import { capturePublicGoogleActionsAttribution } from './api'
 import { FinanceItemsPanel } from './FinanceItemsPanel'
-import { TapPaymentDialog } from './TapPaymentDialog'
 import { PaymentAmountFields } from './PaymentAmountFields'
 import { compatibleImageBlob, compatibleImageFile } from './heicImages'
 import { StripeCapabilitiesDiagnostic } from './StripeCapabilitiesDiagnostic'
@@ -132,7 +145,6 @@ import { canUseJobDetails, mergeJobListRows } from './jobMerge'
 import {
   attachmentPreviewStateForImageEvent,
   activeAttachmentCount,
-  attachmentCountLabel,
   attachmentDateLabel,
   attachmentUploadFailureAction,
   attachmentUploadFailureMessage,
@@ -348,10 +360,10 @@ const maxFinanceQuantity = 9999.999
 const maxTaxRateBps = 10000
 const stripeAttemptStorageKey = 'alex-crm-stripe-terminal-attempts'
 const offlinePaymentMethods: Array<{ value: OfflinePaymentMethod; label: string; needsReference?: boolean }> = [
-  { value: 'cash', label: 'Cash' },
   { value: 'check', label: 'Check', needsReference: true },
   { value: 'zelle', label: 'Zelle' },
   { value: 'venmo', label: 'Venmo' },
+  { value: 'cash', label: 'Cash' },
   { value: 'cash_app', label: 'Cash App' },
   { value: 'bank_transfer', label: 'Bank transfer' },
   { value: 'credit_offline', label: 'Credit offline' },
@@ -466,41 +478,12 @@ function App() {
   const [jobHistoryFilter, setJobHistoryFilter] = useState<JobHistoryFilter>('all')
   const [receptionistCallId, setReceptionistCallId] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
-  const [quickActionsOpen, setQuickActionsOpen] = useState(false)
-  const quickActionsRef = useRef(false)
-  const toggleQuickActions = (open: boolean) => {
-    quickActionsRef.current = open
-    setQuickActionsOpen(open)
-  }
-  const [menuVisible, setMenuVisible] = useState(true)
-  useEffect(() => {
-    let timer: ReturnType<typeof window.setTimeout>
-    const reveal = () => {
-      setMenuVisible(true)
-      window.clearTimeout(timer)
-      if (!menuOpen && !quickActionsOpen) timer = window.setTimeout(() => setMenuVisible(false), 5000)
-    }
-    reveal()
-    document.addEventListener('pointerdown', reveal, { passive: true })
-    document.addEventListener('touchstart', reveal, { passive: true })
-    document.addEventListener('scroll', reveal, { passive: true, capture: true })
-    document.addEventListener('keydown', reveal)
-    return () => {
-      window.clearTimeout(timer)
-      document.removeEventListener('pointerdown', reveal)
-      document.removeEventListener('touchstart', reveal)
-      document.removeEventListener('scroll', reveal, true)
-      document.removeEventListener('keydown', reveal)
-    }
-  }, [menuOpen, page, quickActionsOpen])
-  useEffect(() => {
-    if (!quickActionsOpen) return
-    const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') toggleQuickActions(false)
-    }
-    document.addEventListener('keydown', close)
-    return () => document.removeEventListener('keydown', close)
-  }, [quickActionsOpen])
+  const wide = useMedia('(min-width: 861px)')
+  const split = useMedia('(min-width: 1120px)')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [scheduleDay, setScheduleDay] = useState({ day: '', request: 0 })
+  const [sideList, setSideList] = useState<'schedule' | 'dashboard' | ''>('')
+  const [waitingCalls, setWaitingCalls] = useState(0)
   const [query, setQuery] = useState('')
   const [form, setForm] = useState<FormState>(emptyForm)
   const [toast, setToast] = useState<Toast | null>(null)
@@ -530,7 +513,7 @@ function App() {
   const newJobReturnPageRef = useRef<ReturnPage>('schedule')
   const overlayBackHandlerRef = useRef<(() => boolean) | null>(null)
   const jobDetailControllersRef = useRef(new Map<string, AbortController>())
-  const menuButtonRef = useRef<HTMLButtonElement | null>(null)
+  const topbarRef = useRef<HTMLElement | null>(null)
   const menuOpenRef = useRef(menuOpen)
   const pageRef = useRef(page)
   const timeOffOpenRef = useRef(timeOffOpen)
@@ -552,10 +535,10 @@ function App() {
     () =>
       new Intl.DateTimeFormat('en-US', {
         day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      }).format(new Date()),
-    [],
+        month: 'long',
+        weekday: 'long',
+      }).format(new Date(`${todayDate}T12:00:00`)),
+    [todayDate],
   )
   const orderNumbers = useMemo(() => createOrderNumbers(jobs), [jobs])
   const searchedJobs = useMemo(() => {
@@ -591,13 +574,9 @@ function App() {
     if(inventoryPhotoClose){inventoryPhotoClose.click();return true}
     const inventoryClose=document.querySelector<HTMLButtonElement>('dialog.inventory-dialog[open] header button[aria-label]')
     if(inventoryClose){if(!inventoryClose.disabled)inventoryClose.click();return true}
-    if (quickActionsRef.current) {
-      quickActionsRef.current = false
-      setQuickActionsOpen(false)
-      return true
-    }
-    const timeCancel = document.querySelector<HTMLButtonElement>('dialog.expense-calculator[open] [data-expense-calculator-close], dialog.crm-time-dialog[open] [data-time-cancel], dialog.client-jobs-dialog[open] [data-client-jobs-close]')
+    const timeCancel = document.querySelector<HTMLButtonElement>('dialog.expense-calculator[open] [data-expense-calculator-close], dialog.crm-time-dialog[open] [data-time-cancel]')
     if (timeCancel) { timeCancel.click(); return true }
+    if (closeTopSheet()) return true
     if (menuOpenRef.current) {
       setMenuOpen(false)
       return true
@@ -631,9 +610,13 @@ function App() {
 
     return false
   }, [])
+  // Leaving a job from the side navigation asks about unsaved changes, like Back does.
+  const leavesOpenJob = () => pageRef.current !== 'job' || !overlayBackHandlerRef.current?.()
   const goToPage = (nextPage: Page) => {
+    if (!leavesOpenJob()) return
     setPage(nextPage)
     setMenuOpen(false)
+    if (nextPage !== pageRef.current) window.scrollTo({ top: 0, behavior: 'instant' })
   }
 
   const registerOverlayBackHandler = useCallback((handler: (() => boolean) | null) => {
@@ -665,7 +648,6 @@ function App() {
     if (!menuOpen) return
 
     const previousOverflow = document.body.style.overflow
-    const menuButton = menuButtonRef.current
     document.body.style.overflow = 'hidden'
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -677,7 +659,6 @@ function App() {
     return () => {
       document.body.style.overflow = previousOverflow
       window.removeEventListener('keydown', handleKeyDown)
-      menuButton?.focus()
     }
   }, [menuOpen])
 
@@ -2079,6 +2060,9 @@ function App() {
   }
 
   const openJob = (id: string) => {
+    if (id === activeId && pageRef.current === 'job') return
+    if (!leavesOpenJob()) return
+    if (pageRef.current !== 'job') setSideList(pageRef.current === 'schedule' || pageRef.current === 'dashboard' ? pageRef.current : '')
     if (pageRef.current === 'dashboard') {
       const card = document.querySelector<HTMLElement>(`[data-history-job-id="${CSS.escape(id)}"]`)
       jobsScrollRef.current = { id, top: card?.getBoundingClientRect().top ?? 0, scrollY: window.scrollY }
@@ -2099,11 +2083,14 @@ function App() {
       setActiveId(id)
       jobReturnPageRef.current = returnPage
       clientReturnPageRef.current = returnPage
+      setSideList('')
       setPage(destination)
+      window.scrollTo({ top: 0, behavior: 'instant' })
     } catch (error) { showToast({ type: 'error', message: 'Unable to open related record', detail: errorMessage(error) }) }
   }
 
   const openNewJob = () => {
+    if (!leavesOpenJob()) return
     unlockWebChime()
     setMenuOpen(false)
     newJobReturnPageRef.current = resolveReturnPage('schedule')
@@ -2115,6 +2102,43 @@ function App() {
     setMenuOpen(false)
     setTimeOffOpen(true)
   }
+
+  useEffect(() => {
+    if (!authToken || !isOwner || !configuredApiUrl) { setWaitingCalls(0); return }
+    const controller = new AbortController()
+    const load = () => {
+      if (document.visibilityState === 'hidden') return
+      void fetch(`${configuredApiUrl}/api/receptionist/stats`, { headers: { Authorization: `Bearer ${authToken}` }, signal: controller.signal })
+        .then(async response => response.ok ? await response.json() as { pending_callbacks?: number | string } : null)
+        .then(stats => { if (stats) setWaitingCalls(Number(stats.pending_callbacks) || 0) })
+        .catch(() => undefined)
+    }
+    load()
+    const timer = window.setInterval(load, 300000)
+    const unsubscribe = onPushSync(detail => { if (detail?.event === 'receptionist_callback' || detail?.event === 'receptionist_call') load() })
+    return () => { controller.abort(); window.clearInterval(timer); unsubscribe() }
+  }, [authToken, isOwner, page])
+
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('crm-ui', !isBookingPage)
+  }, [isBookingPage])
+
+  useLayoutEffect(() => {
+    const bar = topbarRef.current
+    const root = document.documentElement
+    if (!bar) { root.style.setProperty('--topbar-height', '0px'); return }
+    const measure = () => root.style.setProperty('--topbar-height', `${bar.offsetHeight}px`)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [page])
+
+  const focusDay = scheduleDay.day || todayDate
+  const visitsByDay = new Map(scheduleGroups.map(group => [group.date, group.jobs.length]))
+  const closedDays = new Set(availabilityBlocks.filter(block => block.all_day).map(block => normalizeBookingDateValue(block.blocked_date)))
+  const searching = Boolean(query.trim())
 
   if (isBookingPage) {
     return (
@@ -2147,145 +2171,90 @@ function App() {
       }} onError={error => showToast({ type: 'error', message: 'Unable to refresh', detail: errorMessage(error) })} />
       <ToastBanner toast={toast} />
       <button
-        className={`menu-backdrop ${menuOpen ? 'visible' : ''}`}
+        className={`menu-backdrop ${menuOpen && !wide ? 'visible' : ''}`}
         type="button"
         aria-label="Close menu"
         aria-hidden={!menuOpen}
         tabIndex={menuOpen ? 0 : -1}
         onClick={() => setMenuOpen(false)}
       />
-      <aside className={`sidebar ${menuOpen ? 'open' : ''}`} aria-label="Main navigation" aria-hidden={!menuOpen}>
-            <div className="sidebar-head">
-              <button className="brand-row brand-button" type="button" onClick={() => goToPage('owner')}>
-                <div className="app-icon" aria-label="Alex app icon">
-                  <img src="/favicon.png" alt="" />
-                </div>
-                <div>
-                  <p className="eyebrow">Appliance repair CRM</p>
-                  <h1>Alex</h1>
-                </div>
-              </button>
-              <button className="menu-close" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)}>
-                <Menu size={22} />
-              </button>
-            </div>
-
-            <div className="search-box">
-              <Search size={18} />
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search customer, phone, address"
-              />
-            </div>
-
-            <nav className="side-nav" aria-label="Main">
-              <button className={page === 'schedule' ? 'active' : ''} type="button" onClick={() => goToPage('schedule')}>
-                <CalendarDays size={18} />
-                Schedule
-              </button>
-              <button className={page === 'dashboard' ? 'active' : ''} type="button" onClick={() => goToPage('dashboard')}>
-                <ClipboardList size={18} />
-                Jobs
-              </button>
-              <button className={page === 'clients' ? 'active' : ''} type="button" onClick={() => goToPage('clients')}>
-                <UserRound size={18} />
-                Clients
-              </button>
-              <button className={page === 'new' ? 'active' : ''} type="button" onClick={openNewJob}>
-                <Plus size={18} />
-                New job
-              </button>
-              {canAssignTechnicians ? (
-                <button type="button" onClick={openTimeOff}>
-                  <CalendarPlus size={18} />
-                  Time off
-                </button>
-              ) : null}
-              <button type="button" aria-disabled="true">
-                <CreditCard size={18} />
-                Payments
-              </button>
-              {auth?.user.role === 'owner' ? <button className={page === 'statistics' ? 'active' : ''} type="button" onClick={() => goToPage('statistics')}>
-                <ChartNoAxesCombined size={18} /> Statistics
-              </button> : null}
-              {auth?.user.role === 'owner' ? <button className={page === 'receptionist' ? 'active' : ''} type="button" onClick={() => goToPage('receptionist')}>
-                <Phone size={18} /> AI Receptionist
-              </button> : null}
-              {auth?.user.role === 'owner' ? <button className={page === 'inventory' ? 'active' : ''} type="button" onClick={() => goToPage('inventory')}><ClipboardList size={18} /> Parts Inventory</button> : null}
-              <button className={page === 'owner' ? 'active' : ''} type="button" onClick={() => goToPage('owner')}>
-                <Settings size={18} />
-                Settings
-              </button>
-            </nav>
-
-            <div className="mobile-ready session-card">
-              <Smartphone size={20} aria-hidden="true" />
-              <div>
-                <strong>{auth?.user.name || 'Alex Field'}</strong>
-                <span>{auth?.user.email || 'Online crew workspace'}</span>
-                {auth ? (
-                  <div className="session-actions">
-                    <button type="button" onClick={signOut}>
-                      <LogOut size={16} />
-                      Log out
-                    </button>
-                    {isNativeApp ? (
-                      <button type="button" onClick={exitApp}>
-                        <Power size={16} />
-                        Exit app
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </aside>
-
-      {(page === 'schedule' || page === 'dashboard') && !menuOpen ? createPortal(<>
-        {quickActionsOpen ? <button type="button" className="quick-actions-backdrop" aria-label="Close quick actions" onClick={() => toggleQuickActions(false)} /> : null}
-        <div className={`quick-actions${menuVisible || quickActionsOpen ? '' : ' is-idle'}`} data-disable-swipe-back>
-          {quickActionsOpen ? <div className="quick-actions-list" id="quick-actions-list" role="group" aria-label="Quick actions">
-            <button type="button" onClick={() => { toggleQuickActions(false); openNewJob() }}><Plus size={19} />New job</button>
-            {canAssignTechnicians ? <button type="button" onClick={() => { toggleQuickActions(false); openTimeOff() }}><CalendarPlus size={19} />Time off</button> : null}
-            <button type="button" onClick={() => { toggleQuickActions(false); goToPage('clients') }}><UsersRound size={19} />Clients</button>
-          </div> : null}
-          <button type="button" className="quick-actions-trigger" aria-label="Quick actions" aria-expanded={quickActionsOpen} aria-controls={quickActionsOpen ? 'quick-actions-list' : undefined} onClick={() => toggleQuickActions(!quickActionsOpen)}>{quickActionsOpen ? <X size={25} /> : <Plus size={25} />}</button>
+      <aside className={`sidebar ${menuOpen ? 'open' : ''}`} aria-label="Main navigation" aria-hidden={!menuOpen && !wide}>
+        <div className="sidebar-head">
+          <button className="brand-row brand-button" type="button" onClick={() => goToPage('schedule')}>
+            <span className="app-icon"><img src="/favicon.png" alt="" /></span>
+            <span>Alex Appliance Repair</span>
+          </button>
+          <h2>More</h2>
+          <button className="menu-close ui-icon" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)}>
+            <X size={22} />
+          </button>
         </div>
-      </>, document.body) : null}
-      <section className={`workspace${page === 'schedule' ? ' schedule-workspace' : page === 'job' ? ' job-workspace' : page === 'receptionist' ? ' receptionist-workspace' : ''}`}>
-        <header className={`topbar ${page === 'job' ? 'job-shell-topbar' : ''}`}>
-          {page === 'job' ? <div /> : page !== 'dashboard' && page !== 'schedule' ? (
-            <button className="back-button" type="button" onClick={handleAppBack}>
-              <ArrowLeft size={18} />
-              Back
-            </button>
-          ) : (
-            <div>
-              <p className="eyebrow">Today, {todayLabel}</p>
-              <h2>{page === 'schedule' ? 'Schedule' : 'Jobs'}</h2>
-            </div>
-          )}
-          {page === 'schedule' ? createPortal(<button
-            ref={menuButtonRef}
-            className={`menu-trigger schedule-floating-menu${menuVisible || menuOpen ? '' : ' is-idle'}`}
-            type="button"
-            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <Menu size={22} />
-          </button>, document.body) : <button
-            ref={menuButtonRef}
-            className="menu-trigger"
-            type="button"
-            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <Menu size={22} />
-          </button>}
-        </header>
+        <button className="ui-btn go side-new" type="button" onClick={openNewJob}><Plus size={20} />New job</button>
+        <nav className="side-nav" aria-label="Main">
+          <button className="in-tabs" aria-current={page === 'schedule' || page === 'dashboard' || (page === 'job' && sideList) ? 'page' : undefined} type="button" onClick={() => goToPage('schedule')}>
+            <CalendarDays size={20} /><span>Schedule</span>
+          </button>
+          <button className="in-tabs" aria-current={page === 'clients' || page === 'clientEdit' ? 'page' : undefined} type="button" onClick={() => goToPage('clients')}>
+            <UsersRound size={20} /><span>Clients</span>
+          </button>
+          {isOwner ? <button className="in-tabs" aria-current={page === 'receptionist' ? 'page' : undefined} type="button" onClick={() => goToPage('receptionist')}>
+            <Headset size={20} /><span>Calls</span>{waitingCalls ? <em>{waitingCalls}</em> : null}
+          </button> : null}
+          {isOwner ? <button aria-current={page === 'statistics' ? 'page' : undefined} type="button" onClick={() => goToPage('statistics')}>
+            <ChartNoAxesColumn size={20} /><span>Statistics<small>Income, orders, calls</small></span>
+          </button> : null}
+          {isOwner ? <button aria-current={page === 'inventory' ? 'page' : undefined} type="button" onClick={() => goToPage('inventory')}>
+            <Package size={20} /><span>Inventory<small>Parts you have in stock</small></span>
+          </button> : null}
+          {canAssignTechnicians ? <button type="button" onClick={openTimeOff}>
+            <CalendarOff size={20} /><span>Time off<small>Close days for booking</small></span>
+          </button> : null}
+          <button aria-current={page === 'owner' ? 'page' : undefined} type="button" onClick={() => goToPage('owner')}>
+            <Settings size={20} /><span>Settings<small>{isOwner ? 'Team, price book, connections' : 'Your account'}</small></span>
+          </button>
+        </nav>
+        <div className="session-card">
+          <span>{auth?.user.name || 'Alex Field'}<small>{auth?.user.email || 'Online crew workspace'}</small></span>
+          {auth ? <div className="session-actions">
+            <button type="button" onClick={signOut}><LogOut size={18} />Log out</button>
+            {isNativeApp ? <button type="button" onClick={exitApp}><Power size={18} />Exit app</button> : null}
+          </div> : null}
+        </div>
+      </aside>
+
+      {page === 'job' || page === 'new' || page === 'clientEdit' ? null : <BottomTabs
+        current={page === 'schedule' || page === 'dashboard' ? 'schedule' : page === 'clients' || page === 'receptionist' ? page : 'more'}
+        canSeeCalls={Boolean(isOwner)}
+        waitingCalls={waitingCalls}
+        moreOpen={menuOpen}
+        onGo={goToPage}
+        onNewJob={openNewJob}
+        onMore={() => setMenuOpen(open => !open)}
+      />}
+      {split && page === 'job' && sideList ? <aside className="job-side-list" aria-label={sideList === 'schedule' ? 'Upcoming visits' : 'Order history'}>
+        <h2>{sideList === 'schedule' ? 'Upcoming' : 'History'}</h2>
+        {sideList === 'schedule' ? <ScheduleTimeline key="side" embedded selectedId={activeId} groups={scheduleGroups} blocks={availabilityBlocks} onOpenTimeOff={openTimeOff}
+          loading={jobsLoadState.loading} error={jobsLoadState.error} totalJobs={jobs.length} filteredJobs={activeScheduleJobs.length} showingSearchResults={searching}
+          orderNumbers={orderNumbers} todayDate={todayDate} onOpenJob={openJob} onDoneJob={id => updateStatus(id, 'complete')} onCancelJob={id => updateStatus(id, 'canceled')} onDeleteJob={deleteOrder} />
+          : <JobHistoryList jobs={jobHistory} selectedId={activeId} statusFilter={jobHistoryFilter} onChangeStatusFilter={setJobHistoryFilter} loading={jobsLoadState.loading} error={jobsLoadState.error}
+            totalJobs={jobs.length} filteredJobs={searchedJobs.length} orderNumbers={orderNumbers} onOpenJob={openJob} />}
+      </aside> : null}
+      <section className={`workspace page-${page}${page === 'job' ? ` job-workspace${split && sideList ? ' with-side-list' : ''}` : ''}`}>
+        {page === 'schedule' || page === 'dashboard' ? <header className="topbar schedule-topbar" ref={topbarRef}>
+          <div className="page-title">
+            <h1><small>{todayLabel}</small>Schedule</h1>
+            <button type="button" className="ui-icon" aria-label={searchOpen || searching ? 'Close search' : 'Search orders'} aria-expanded={searchOpen || searching} onClick={() => { setSearchOpen(!(searchOpen || searching)); setQuery('') }}>{searchOpen || searching ? <X size={22} /> : <Search size={22} />}</button>
+            {canAssignTechnicians ? <button type="button" className="ui-icon" aria-label="Time off" title="Time off" onClick={openTimeOff}><CalendarOff size={22} /></button> : null}
+          </div>
+          {searchOpen || searching ? <label className="ui-find"><Search size={20} /><input autoFocus type="search" aria-label="Search orders" value={query} onChange={event => setQuery(event.target.value)} placeholder="Client, phone, address, order number" /></label> : null}
+          <div className="ui-seg" role="group" aria-label="Schedule or history">
+            <button type="button" aria-pressed={page === 'schedule'} onClick={() => goToPage('schedule')}>Upcoming{searching ? ` ${activeScheduleJobs.length}` : ''}</button>
+            <button type="button" aria-pressed={page === 'dashboard'} onClick={() => goToPage('dashboard')}>History{searching ? ` ${jobHistory.length}` : ''}</button>
+          </div>
+          {page === 'schedule' && !searching ? <WeekStrip day={focusDay} today={todayDate} visits={visitsByDay} closed={closedDays} onChoose={day => setScheduleDay(current => ({ day, request: current.request + 1 }))} /> : null}
+        </header> : page === 'job' ? null : <header className={`topbar back-topbar${page === 'clients' || page === 'receptionist' ? ' root' : ''}`}>
+          <button className="ui-icon" type="button" aria-label="Back" onClick={handleAppBack}><ArrowLeft size={22} /></button>
+        </header>}
 
           {page === 'inventory' && auth?.user.role === 'owner' ? <InventoryPage token={authToken || ''}/> : page === 'receptionist' && auth?.user.role === 'owner' ? <ReceptionistPage token={authToken || ''} callId={receptionistCallId} onDetailClosed={onCallDetailClosed} onOpenJob={id => void openReceptionistRecord(id, 'job')} onOpenCustomer={id => void openReceptionistRecord(id, 'clientEdit')} /> : page === 'statistics' && auth?.user.role === 'owner' ? <StatisticsPage token={authToken} view={statisticsView} onViewChange={setStatisticsView} orderNumbers={orderNumbers} onOpenJob={id => openReceptionistRecord(id, 'job', 'statistics')} /> : page === 'dashboard' ? (
           <JobHistoryList
@@ -2308,9 +2277,11 @@ function App() {
             error={jobsLoadState.error}
             totalJobs={jobs.length}
             filteredJobs={activeScheduleJobs.length}
-            showingSearchResults={Boolean(query.trim())}
+            showingSearchResults={searching}
             orderNumbers={orderNumbers}
             todayDate={todayDate}
+            focusDate={focusDay}
+            focusRequest={scheduleDay.request}
             onOpenJob={openJob}
             onDoneJob={(id) => updateStatus(id, 'complete')}
             onCancelJob={(id) => updateStatus(id, 'canceled')}
@@ -2341,70 +2312,79 @@ function App() {
             onFieldChange={updateClientField}
             onOpenJob={openJob}
             onSave={saveClient}
+            onNewJob={client => { openNewJob(); selectExistingCustomer(client) }}
           />
         ) : page === 'new' ? (
-          <section className="new-customer-page">
-            <form className="new-job-panel standalone" id="new-job" onSubmit={addJob}>
-            <div className="panel-heading">
-              <h3>New job</h3>
-              <span>Fast entry</span>
-            </div>
-
-            <CustomerSearch
-              jobs={jobs}
-              value={form.customer}
-              onChange={(customer) => setForm(current => ({ ...current, customer }))}
-              onSelect={selectExistingCustomer}
-            />
-            <CustomerSearch jobs={jobs} field="phone" value={form.phone} onChange={phone => setForm(current => ({ ...current, phone }))} onSelect={selectExistingCustomer} />
-            <label>
-              Email
-              <input
-                autoComplete="email"
-                type="email"
-                value={form.email}
-                onChange={(event) => setForm({ ...form, email: event.target.value })}
-              />
-            </label>
-            <CustomerSearch jobs={jobs} field="address" value={form.address} onChange={address => setForm(current => ({ ...current, address }))} onSelect={selectExistingCustomer}
-              wrapInput={input => googleMapsKey && isLoaded ? (
-                <Autocomplete onLoad={(instance) => (autocompleteRef.current = instance)} onPlaceChanged={handlePlaceChanged}>
-                  {input}
-                </Autocomplete>
-              ) : input}
-            />
-            <label>
-              Appliance
-              <input
-                value={form.appliance}
-                onChange={(event) => setForm({ ...form, appliance: event.target.value })}
-                placeholder="GE oven, LG washer..."
-                required
-              />
-            </label>
-            <label>
-              Problem
-              <textarea value={form.issue} onChange={(event) => setForm({ ...form, issue: event.target.value })} rows={3} />
-            </label>
-            <div className="new-job-schedule">
-              <label>
-                Date
-                <input value={form.date} type="date" onChange={(event) => setForm({ ...form, date: event.target.value })} />
-              </label>
-              <ServiceTimePicker value={form.window} onChange={window => setForm(current => ({ ...current, window }))} />
-            <button className="primary-action wide" type="submit" disabled={creatingJob || !parseServiceWindows(form.window).length}>
-              <CheckCircle2 size={18} />
-              {creatingJob ? 'Saving...' : 'Save job'}
-            </button>
-            {bookingConflict ? <div className="job-conflict-notice" role="status">
-              <p>Client and job saved as a draft in Clients. Choose another time or confirm an overlapping appointment.</p>
-              {auth?.user.role === 'owner' ? <button className="secondary-action wide" type="button" disabled={creatingJob} onClick={event => addJob(event, true)}>Create at this time anyway</button> : null}
-            </div> : null}
-            </div>
+          <section className="new-job-page">
+            <form className="job-form" id="new-job" onSubmit={addJob}>
+              <h1>New job</h1>
+              <section>
+                <h2>Client</h2>
+                <CustomerSearch
+                  jobs={jobs}
+                  value={form.customer}
+                  onChange={(customer) => setForm(current => ({ ...current, customer }))}
+                  onSelect={selectExistingCustomer}
+                />
+                <div className="ui-two">
+                  <CustomerSearch jobs={jobs} field="phone" value={form.phone} onChange={phone => setForm(current => ({ ...current, phone }))} onSelect={selectExistingCustomer} />
+                  <label>
+                    Email
+                    <input
+                      autoComplete="email"
+                      type="email"
+                      placeholder="Optional"
+                      value={form.email}
+                      onChange={(event) => setForm({ ...form, email: event.target.value })}
+                    />
+                  </label>
+                </div>
+                <CustomerSearch jobs={jobs} field="address" value={form.address} onChange={address => setForm(current => ({ ...current, address }))} onSelect={selectExistingCustomer}
+                  wrapInput={input => googleMapsKey && isLoaded ? (
+                    <Autocomplete onLoad={(instance) => (autocompleteRef.current = instance)} onPlaceChanged={handlePlaceChanged}>
+                      {input}
+                    </Autocomplete>
+                  ) : input}
+                />
+              </section>
+              <section>
+                <h2>Problem</h2>
+                <label>
+                  Appliance
+                  <input
+                    value={form.appliance}
+                    onChange={(event) => setForm({ ...form, appliance: event.target.value })}
+                    placeholder="GE oven, LG washer..."
+                    required
+                  />
+                </label>
+                <label>
+                  Problem
+                  <textarea value={form.issue} onChange={(event) => setForm({ ...form, issue: event.target.value })} rows={3} />
+                </label>
+              </section>
+              <section className="new-job-schedule">
+                <h2>Visit</h2>
+                <label>
+                  Date
+                  <input value={form.date} type="date" onChange={(event) => setForm({ ...form, date: event.target.value })} />
+                </label>
+                <VisitWindows value={form.window} onChange={window => setForm(current => ({ ...current, window }))} />
+              </section>
+              {bookingConflict ? <div className="job-conflict-notice" role="status">
+                <p>Client and job saved as a draft in Clients. Choose another time or confirm an overlapping appointment.</p>
+                {auth?.user.role === 'owner' ? <button className="ui-btn" type="button" disabled={creatingJob} onClick={event => addJob(event, true)}>Create at this time anyway</button> : null}
+              </div> : null}
+              <div className="job-next">
+                <button className="ui-btn go" type="submit" disabled={creatingJob || !parseServiceWindows(form.window).length}>
+                  <Check size={20} />
+                  {creatingJob ? 'Saving...' : 'Save job'}
+                </button>
+              </div>
             </form>
           </section>
         ) : page === 'owner' && auth ? (
-          <OwnerCabinet auth={auth} onToast={showToast} />
+          <OwnerCabinet auth={auth} onToast={showToast} priceBookItems={priceBookItems} priceBookLoading={priceBookLoading} priceBookError={priceBookError} onSavePriceBookItem={savePriceBookItem} onArchivePriceBookItem={archivePriceBookItem} />
         ) : (
           <section className="job-page">
             {activeJob ? (
@@ -2417,6 +2397,7 @@ function App() {
                 onRegisterOverlayBack={registerOverlayBackHandler}
                 onOpenClient={openClient}
                 onStatusChange={updateStatus}
+                onDelete={deleteOrder}
                 onCollectTapToPay={(id, amount) => collectPayment(id, amount, true)}
                 onRegisterOfflinePayment={registerOfflinePayment}
                 onVoidOfflinePayment={voidPayment}
@@ -3614,16 +3595,16 @@ function AuthPage({
           </div>
           <div>
             <p className="eyebrow">Alex Appliance Repair</p>
-            <h1>Sign in</h1>
+            <h1>{mode === 'register' ? 'Create an account' : 'Sign in'}</h1>
           </div>
         </button>
 
         <div className="auth-tabs" role="tablist" aria-label="Authentication mode">
-          <button className={mode === 'login' ? 'active' : ''} type="button" onClick={() => setMode('login')}>
-            Login
+          <button className={mode === 'login' ? 'active' : ''} aria-pressed={mode === 'login'} type="button" onClick={() => setMode('login')}>
+            Sign in
           </button>
-          <button className={mode === 'register' ? 'active' : ''} type="button" onClick={() => setMode('register')}>
-            Register
+          <button className={mode === 'register' ? 'active' : ''} aria-pressed={mode === 'register'} type="button" onClick={() => setMode('register')}>
+            New technician
           </button>
         </div>
 
@@ -3688,7 +3669,10 @@ function AuthPage({
         </form>
 
         {isNativeApp ? (
-          <p className="owner-google-note">Technicians sign in with the SMS code sent to their phone.</p>
+          <>
+            <p className="owner-google-note">Technicians sign in with the SMS code sent to their phone.</p>
+            <button className="ui-link" type="button" onClick={openOwnerLogin}>Owner, with a password</button>
+          </>
         ) : (
           <>
             <div className="auth-divider">or</div>
@@ -3709,9 +3693,19 @@ function AuthPage({
 function OwnerCabinet({
   auth,
   onToast,
+  priceBookItems,
+  priceBookLoading,
+  priceBookError,
+  onSavePriceBookItem,
+  onArchivePriceBookItem,
 }: {
   auth: AuthSession
   onToast: (toast: Omit<Toast, 'id'>) => void
+  priceBookItems: PriceBookItem[]
+  priceBookLoading: boolean
+  priceBookError: string
+  onSavePriceBookItem: (item: PriceBookItemInput & { id?: string }) => Promise<PriceBookItem | null>
+  onArchivePriceBookItem: (item: PriceBookItem) => Promise<void>
 }) {
   const [email, setEmail] = useState('')
   const [approvedUsers, setApprovedUsers] = useState<ApprovedUser[]>([])
@@ -3828,49 +3822,17 @@ function OwnerCabinet({
 
   return (
     <section className="owner-page">
-      <div className="owner-panel">
-        <div className="panel-heading">
-          <h3>{isOwner ? 'Owner account' : 'Technician account'}</h3>
-          <span>{auth.user.role}</span>
-        </div>
-
-        <div className="account-card">
-          <strong>{auth.user.name}</strong>
-          <span>{auth.user.email}</span>
-        </div>
+      <h1>Settings</h1>
+      <div className="account-card">
+        <span className="ui-avatar" aria-hidden="true">{auth.user.name.slice(0, 1).toUpperCase()}</span>
+        <span><strong>{auth.user.name}</strong><small>{auth.user.email}</small></span>
+        <span className="ui-tag">{auth.user.role}</span>
+      </div>
 
         {isOwner ? (
           <>
-            <StripeCapabilitiesDiagnostic
-              available={Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('StripeTerminal')}
-              getCapabilities={() => StripeTerminal.getCapabilities()}
-              getAccountDiagnostic={(signal) => fetchStripeAccountDiagnostic(auth.token, signal)}
-            />
-            {import.meta.env.VITE_NESTWISE_SYNC_UI === 'true' && <NestwiseSync token={auth.token} />}
-            <form className="owner-form" onSubmit={submitTechnician}>
-              <label>Technician full name<input autoComplete="name" required maxLength={120} value={technicianName} onChange={e=>setTechnicianName(e.target.value)}/></label>
-              <label>Mobile phone<input autoComplete="tel" type="tel" required value={technicianPhone} onChange={e=>setTechnicianPhone(e.target.value)}/></label>
-              <label>
-                Technician email
-                <input
-                  autoComplete="email"
-                  type="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  required
-                />
-              </label>
-              <button className="primary-action" disabled={busy} type="submit">
-                <UserPlus size={18} />
-                Add technician
-              </button>
-              <button className="secondary-action" disabled={busy} type="button" onClick={() => void loadApprovedUsers()}>
-                <RefreshCw size={18} />
-                Refresh
-              </button>
-            </form>
-
-            <div className="owner-list">
+            <h2>Team<button className="ui-link" disabled={busy} type="button" onClick={() => void loadApprovedUsers()}><RefreshCw size={18} />Refresh</button></h2>
+            <div className="owner-list ui-items">
               {removing&&<div role="alertdialog" aria-label="Remove technician" className="account-card"><strong>Remove {removing.name||removing.email}?</strong><p>Access will be disabled. Existing job history will remain.</p><div className="owner-user-actions"><button type="button" disabled={busy} onClick={()=>setRemoving(null)}>Cancel</button><button type="button" disabled={busy} onClick={()=>{
                 setBusy(true)
                 void removeApprovedUser(removing.email,auth.token).then(()=>{setApprovedUsers(current=>current.filter(row=>row.email!==removing.email));setRemoving(null);onToast({type:'success',message:'Technician removed'})}).catch(error=>onToast({type:'error',message:'Unable to remove technician',detail:errorMessage(error)})).finally(()=>setBusy(false))
@@ -3886,13 +3848,13 @@ function OwnerCabinet({
                       {user.phone ? <span>{user.phone}</span> : null}
                     </div>
                     <div className="owner-user-actions">
-                      {user.role==='owner'?<span className="online-badge">Default technician</span>:<button className="mini-action" type="button" disabled={busy} onClick={()=>setRemoving(user)}><Trash2 size={18}/>Delete technician</button>}
-                      {pendingApproval ? <span className="pending-badge">pending approval</span> : null}
+                      {user.role==='owner'?<span className="ui-tag">Default technician</span>:<button className="ui-link danger" type="button" disabled={busy} onClick={()=>setRemoving(user)}><Trash2 size={18}/>Remove</button>}
+                      {pendingApproval ? <span className="ui-tag warn">Waiting</span> : null}
                       {user.role === 'technician' && user.now_online ? (
-                        <span className="online-badge">now online</span>
+                        <span className="ui-tag complete">Online</span>
                       ) : null}
                       {pendingApproval ? (
-                        <button className="mini-action" disabled={busy} type="button" onClick={() => approveTechnician(user.email)}>
+                        <button className="ui-btn small" disabled={busy} type="button" onClick={() => approveTechnician(user.email)}>
                           Approve
                         </button>
                       ) : null}
@@ -3901,20 +3863,152 @@ function OwnerCabinet({
                 )
               })}
             </div>
+            <details className="ui-disclosure">
+              <summary><UserPlus size={20} />Add a technician</summary>
+            <form className="owner-form" onSubmit={submitTechnician}>
+              <label>Technician full name<input autoComplete="name" required maxLength={120} value={technicianName} onChange={e=>setTechnicianName(e.target.value)}/></label>
+              <label>Mobile phone<input autoComplete="tel" type="tel" required value={technicianPhone} onChange={e=>setTechnicianPhone(e.target.value)}/></label>
+              <label>
+                Technician email
+                <input
+                  autoComplete="email"
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  required
+                />
+              </label>
+              <button className="ui-btn dark" disabled={busy} type="submit">
+                <UserPlus size={18} />
+                Add technician
+              </button>
+            </form>
+            </details>
+
+            <h2>Price book</h2>
+            <PriceBookSettings items={priceBookItems} loading={priceBookLoading} error={priceBookError} onSave={onSavePriceBookItem} onArchive={onArchivePriceBookItem} />
+
+            <h2>Connections</h2>
+            {import.meta.env.VITE_NESTWISE_SYNC_UI === 'true' && <details className="ui-disclosure">
+              <summary><Link2 size={20} /><span>Nestwise<small>Payments and costs go there by themselves</small></span></summary>
+              <NestwiseSync token={auth.token} />
+            </details>}
+            <details className="ui-disclosure">
+              <summary><CreditCard size={20} /><span>Stripe and Tap to Pay<small>Check the phone reader and the account</small></span></summary>
+              <StripeCapabilitiesDiagnostic
+                available={Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('StripeTerminal')}
+                getCapabilities={() => StripeTerminal.getCapabilities()}
+                getAccountDiagnostic={(signal) => fetchStripeAccountDiagnostic(auth.token, signal)}
+              />
+            </details>
           </>
         ) : null}
-      </div>
     </section>
   )
+}
+
+function PriceBookFields({ draft, onChange, nameRef }: {
+  draft: PriceBookItem
+  onChange: (patch: Partial<PriceBookItem>) => void
+  nameRef?: RefObject<HTMLInputElement | null>
+}) {
+  return <>
+    <label>
+      Name
+      <input ref={nameRef} value={draft.name} onChange={(event) => onChange({ name: event.target.value })} required />
+    </label>
+    <label>
+      Description
+      <textarea value={draft.description} onChange={(event) => onChange({ description: event.target.value })} rows={3} />
+    </label>
+    <div className="ui-two">
+      <label>
+        Category
+        <input value={draft.category} onChange={(event) => onChange({ category: event.target.value })} />
+      </label>
+      <label>
+        Unit price
+        <input inputMode="decimal" type="text" value={draft.unitPriceInput ?? ''} onChange={(event) => onChange({ unitPriceInput: event.target.value })} />
+      </label>
+    </div>
+    <label className="compact-check">
+      <input type="checkbox" checked={draft.taxable} onChange={(event) => onChange({ taxable: event.target.checked })} />
+      Taxable
+    </label>
+  </>
+}
+
+function PriceBookSettings({ items, loading, error, onSave, onArchive }: {
+  items: PriceBookItem[]
+  loading: boolean
+  error: string
+  onSave: (item: PriceBookItemInput & { id?: string }) => Promise<PriceBookItem | null>
+  onArchive: (item: PriceBookItem) => Promise<void>
+}) {
+  const [draft, setDraft] = useState<PriceBookItem | null>(null)
+  const [original, setOriginal] = useState<PriceBookItem | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [search, setSearch] = useState('')
+  const open = (item: PriceBookItem) => {
+    const next = createPriceBookEditorDraft(item)
+    setDraft(next); setOriginal(next); setSaveError('')
+  }
+  const close = () => {
+    if (saving || (priceBookDraftChanged(draft, original) && !window.confirm('Discard changes?'))) return
+    setDraft(null)
+  }
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!draft || saving) return
+    const price = parsePriceBookUnitPriceInput(draft.unitPriceInput)
+    if (!price.ok) { setSaveError(price.error); return }
+    setSaving(true); setSaveError('')
+    const saved = await onSave({
+      id: draft.id.startsWith('draft-') ? undefined : draft.id,
+      name: draft.name, description: draft.description, category: draft.category,
+      unit_price_cents: price.cents, taxable: draft.taxable, active: draft.active,
+    }).catch(() => null)
+    setSaving(false)
+    if (saved) setDraft(null)
+    else setSaveError('Unable to save price book item. Check the values and try again.')
+  }
+  const visible = items.filter(item => `${item.name} ${item.category} ${item.description}`.toLowerCase().includes(search.trim().toLowerCase()))
+  return <details className="ui-disclosure price-book-settings">
+    <summary><BookOpen size={20} /><span>{items.filter(item => item.active).length} prices<small>Used on every order</small></span></summary>
+    <div className="client-search-row">
+      <label className="ui-find"><Search size={20} /><input type="search" aria-label="Search price book" placeholder="Search" value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <button type="button" className="ui-btn small" onClick={() => open(emptyPriceBookDraft())}><Plus size={19} />New price</button>
+    </div>
+    {loading ? <p role="status">Loading...</p> : null}
+    {error ? <p role="alert">{error}</p> : null}
+    <div className="ui-items">{visible.map(item => <article className="ui-item" key={item.id}>
+      <span><strong>{item.name}</strong><small>{item.category ? `${item.category}, ` : ''}{formatMoney(item.unitPriceCents / 100)}{item.taxable ? ', taxable' : ''}{item.active ? '' : ', archived'}</small></span>
+      <button type="button" className="ui-icon" aria-label={`Edit catalog ${item.name}`} onClick={() => open(item)}><Pencil size={20} /></button>
+      {item.active ? <button type="button" className="ui-icon" aria-label={`Archive catalog ${item.name}`} onClick={() => { if (window.confirm(`Archive ${item.name}?`)) void onArchive(item) }}><Archive size={20} /></button> : null}
+    </article>)}</div>
+    {!visible.length && !loading ? <p className="ui-none">No price book items</p> : null}
+    {draft ? <Sheet title={draft.id.startsWith('draft-') ? 'New price' : 'Edit price'} note="Price book" onClose={close} footer={<>
+      <button type="button" className="ui-btn" disabled={saving} onClick={close}>Cancel</button>
+      <button type="submit" form="price-book-form" className="ui-btn go" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>
+    </>}>
+      <form id="price-book-form" onSubmit={submit}>
+        <PriceBookFields draft={draft} onChange={patch => setDraft(current => current ? { ...current, ...patch } : current)} />
+        {saveError ? <p role="alert" className="form-error">{saveError}</p> : null}
+      </form>
+    </Sheet> : null}
+  </details>
 }
 
 function JobDetails({
   activeJob,
   orderNumber,
   authToken,
+  onBack,
   onRegisterOverlayBack,
   onOpenClient,
   onStatusChange,
+  onDelete,
   onCollectTapToPay,
   onRegisterOfflinePayment,
   onVoidOfflinePayment,
@@ -3945,6 +4039,7 @@ function JobDetails({
   onRegisterOverlayBack: (handler: (() => boolean) | null) => void
   onOpenClient: (id: string) => void
   onStatusChange: (id: string, status: JobStatus) => void
+  onDelete: (id: string) => void
   onCollectTapToPay: (id: string, amount: number) => void
   onRegisterOfflinePayment: (id: string, payment: OfflinePaymentInput) => Promise<boolean>
   onVoidOfflinePayment: (id: string, paymentId: string, reason: string, disposition?: 'entry_error' | 'returned') => Promise<boolean>
@@ -3968,24 +4063,29 @@ function JobDetails({
   paymentBusy: boolean
   isNativeApp: boolean
 }) {
-  const [tab, setTab] = useState<'details' | 'finance' | 'timeline'>('details')
+  const [tab, setTab] = useState<'details' | 'finance' | 'files'>('details')
+  const [statusOpen, setStatusOpen] = useState(false)
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const [addWorkRequested, setAddWorkRequested] = useState(false)
+  const clearAddWork = useCallback(() => setAddWorkRequested(false), [])
+  const customerMessage = useCustomerMessage()
+  const editFormRef = useRef<HTMLFormElement | null>(null)
   const [callRecordingOpen, setCallRecordingOpen] = useState(false)
   const hasAiCall = isOwner && Boolean(authToken) && (activeJob.bookingSourceDetail === 'phone_assistant' || activeJob.bookingSourceDetail === 'voice_assistant')
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false)
-  const [tapDialogOpen, setTapDialogOpen] = useState(false)
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false)
   const [invoicePreviewOpen, setInvoicePreviewOpen] = useState(false)
   const [attachmentPreview, setAttachmentPreview] = useState<ModelPhotoAttachment | null>(null)
   const [remotePreview, setRemotePreview] = useState<{ items: GalleryAttachment[]; index: number } | null>(null)
-  const [attachmentsOpen, setAttachmentsOpen] = useState(false)
-  const [attachmentsVisited, setAttachmentsVisited] = useState(false)
-  const openAttachments = () => {
-    setAttachmentsVisited(true)
-    setAttachmentsOpen(true)
+  // The gallery stays mounted after the first visit, so its previews show at once.
+  const [filesVisited, setFilesVisited] = useState(false)
+  const openTab = (next: 'details' | 'finance' | 'files') => {
+    if (next === 'files') setFilesVisited(true)
+    setTab(next)
   }
   const [partsOpen, setPartsOpen] = useState(false)
   const [attachmentMenu, setAttachmentMenu] = useState<GalleryAttachment | null>(null)
-  const [attachmentAction, setAttachmentAction] = useState<'add' | 'rename' | 'delete' | null>(null)
+  const [attachmentAction, setAttachmentAction] = useState<'rename' | 'delete' | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [r2Attachments, setR2Attachments] = useState<JobAttachmentMetadata[]>([])
   const [attachmentsLoading, setAttachmentsLoading] = useState(false)
@@ -3997,7 +4097,7 @@ function JobDetails({
   const [editError, setEditError] = useState('')
   const [scheduleSaving, setScheduleSaving] = useState(false)
   const [paymentAmount, setPaymentAmount] = useState('')
-  const [paymentMethod, setPaymentMethod] = useState<OfflinePaymentMethod>('cash')
+  const [paymentMethod, setPaymentMethod] = useState<OfflinePaymentMethod | 'tap'>('check')
   const [paymentDate, setPaymentDate] = useState(formatLocalDate())
   const [paymentReference, setPaymentReference] = useState('')
   const [paymentNote, setPaymentNote] = useState('')
@@ -4006,20 +4106,12 @@ function JobDetails({
   const [voidPaymentDraft, setVoidPaymentDraft] = useState<PaymentEntry | null>(null)
   const [voidReason, setVoidReason] = useState('')
   const [voidDisposition, setVoidDisposition] = useState<'' | 'entry_error' | 'returned' | 'review'>('')
-  const [financeSections, setFinanceSections] = useState({
-    items: true,
-    payments: false,
-    estimates: false,
-    timesheets: false,
-    costs: false,
-  })
   const itemFlowBackRef = useRef<(() => boolean) | null>(null)
   const [priceBookDraft, setPriceBookDraft] = useState<PriceBookItem | null>(null)
   const [priceBookSaving, setPriceBookSaving] = useState(false)
   const [priceBookSaveError, setPriceBookSaveError] = useState('')
   const [scheduleDate, setScheduleDate] = useState(activeJob.date)
   const [scheduleWindow, setScheduleWindow] = useState(activeJob.window)
-  const attachmentInputRef = useRef<HTMLInputElement | null>(null)
   const cameraInputRef = useRef<HTMLInputElement | null>(null)
   const videoInputRef = useRef<HTMLInputElement | null>(null)
   const galleryInputRef = useRef<HTMLInputElement | null>(null)
@@ -4027,7 +4119,6 @@ function JobDetails({
   const uploadControllersRef = useRef(new Map<string, AbortController>())
   const uploadGenerationRef = useRef(0)
   const mountedRef = useRef(true)
-  const clientNameInputRef = useRef<HTMLInputElement | null>(null)
   const priceBookNameInputRef = useRef<HTMLInputElement | null>(null)
   const priceBookOriginalRef = useRef<PriceBookItem | null>(null)
   const priceBookDraftRef = useRef<PriceBookItem | null>(null)
@@ -4044,7 +4135,6 @@ function JobDetails({
   const combinedAttachments = useMemo(() => normalizeGalleryAttachments(attachments, r2Attachments), [attachments, r2Attachments])
   const attachmentCount = activeAttachmentCount(attachments, r2Attachments)
   const r2ReadyAttachments = combinedAttachments.filter((attachment) => attachment.source === 'r2')
-  const mapPreviewUrl = `https://maps.google.com/maps?q=${encodeURIComponent(activeJob.address)}&output=embed`
   const assignedTechnicianName = activeJob.technicianName || activeJob.technicianEmail || 'Unassigned'
   const scheduleLine = formatJobScheduleLine(activeJob.date, activeJob.window)
   const scheduleDirty = scheduleDate !== activeJob.date || scheduleWindow !== activeJob.window
@@ -4119,7 +4209,6 @@ function JobDetails({
 
   const closePaymentDialog = useCallback(() => {
     setPaymentDialogOpen(false)
-    setTapDialogOpen(false)
     setPaymentError('')
   }, [])
 
@@ -4129,7 +4218,7 @@ function JobDetails({
   }, [])
 
   useEffect(() => {
-    if (!paymentDialogOpen && !tapDialogOpen && !voidPaymentDraft) return
+    if (!paymentDialogOpen && !voidPaymentDraft) return
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
 
@@ -4148,7 +4237,7 @@ function JobDetails({
       document.body.style.overflow = previousOverflow
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [closePaymentDialog, closeVoidPaymentDialog, paymentDialogOpen, tapDialogOpen, voidPaymentDraft])
+  }, [closePaymentDialog, closeVoidPaymentDialog, paymentDialogOpen, voidPaymentDraft])
 
   const loadAttachmentMetadata = useCallback(async () => {
     if (!detailsReady || !authToken) {
@@ -4226,25 +4315,12 @@ function JobDetails({
         setAttachmentMenu(null)
         return true
       }
-      if (attachmentAction === 'add') {
-        setAttachmentAction(null)
-        return true
-      }
       if (priceBookDraft) {
         return closePriceBookEditor()
       }
       if (itemFlowBackRef.current?.()) return true
       if (partsOpen) {
         setPartsOpen(false)
-        return true
-      }
-      if (attachmentsOpen) {
-        if (uploadItems.some((item) => item.state === 'validating' || item.state === 'creating' || item.state === 'uploading' || item.state === 'finalizing')) {
-          if (!window.confirm('Cancel active attachment upload?')) return true
-          cancelActiveUploads(uploadControllersRef.current)
-        }
-        uploadGenerationRef.current += 1
-        setAttachmentsOpen(false)
         return true
       }
       if (invoicePreviewOpen) {
@@ -4255,13 +4331,18 @@ function JobDetails({
         closeVoidPaymentDialog()
         return true
       }
-      if (paymentDialogOpen || tapDialogOpen) {
+      if (paymentDialogOpen) {
         closePaymentDialog()
         return true
       }
       if (scheduleDialogOpen) {
         setScheduleDialogOpen(false)
         return true
+      }
+      if (uploadItems.some((item) => item.state === 'validating' || item.state === 'creating' || item.state === 'uploading' || item.state === 'finalizing')) {
+        if (!window.confirm('Cancel active attachment upload?')) return true
+        cancelActiveUploads(uploadControllersRef.current)
+        uploadGenerationRef.current += 1
       }
       if (editDirty && !window.confirm('Discard unsaved job changes?')) {
         return true
@@ -4270,7 +4351,7 @@ function JobDetails({
     })
 
     return () => onRegisterOverlayBack(null)
-  }, [attachmentAction, attachmentMenu, attachmentPreview, attachmentsOpen, partsOpen, closePaymentDialog, closePriceBookEditor, closeVoidPaymentDialog, editDirty, invoicePreviewOpen, onRegisterOverlayBack, paymentDialogOpen, tapDialogOpen, priceBookDraft, remotePreview, scheduleDialogOpen, uploadItems, voidPaymentDraft])
+  }, [attachmentAction, attachmentMenu, attachmentPreview, partsOpen, closePaymentDialog, closePriceBookEditor, closeVoidPaymentDialog, editDirty, invoicePreviewOpen, onRegisterOverlayBack, paymentDialogOpen, priceBookDraft, remotePreview, scheduleDialogOpen, uploadItems, voidPaymentDraft])
 
   useEffect(() => {
     const nextSnapshot = jobEditableDraft(activeJob)
@@ -4309,7 +4390,7 @@ function JobDetails({
   const openPaymentDialog = () => {
     if (!detailsReady) return
     setPaymentAmount('')
-    setPaymentMethod('cash')
+    setPaymentMethod(isNativeApp ? 'tap' : 'check')
     setPaymentDate(formatLocalDate())
     setPaymentReference('')
     setPaymentNote('')
@@ -4329,6 +4410,15 @@ function JobDetails({
     }
     if (amountCents > financeSummary.balanceCents) {
       setPaymentError('Payment amount cannot be higher than the order balance.')
+      return
+    }
+    if (paymentMethod === 'tap') {
+      if (amountCents < 50) {
+        setPaymentError('Tap to Pay needs $0.50 or more.')
+        return
+      }
+      closePaymentDialog()
+      onCollectTapToPay(activeJob.id, amountCents / 100)
       return
     }
     if (paymentMethod === 'check' && !paymentReference.trim()) {
@@ -4373,10 +4463,6 @@ function JobDetails({
   const cancelEdit = () => {
     setEditDraft(lastConfirmedSnapshot)
     setEditError('')
-  }
-
-  const focusClientEditor = () => {
-    clientNameInputRef.current?.focus()
   }
 
   const submitJobEdit = async (event: FormEvent<HTMLFormElement>) => {
@@ -4580,7 +4666,7 @@ function JobDetails({
       setAttachmentMenu(null)
       setR2Attachments((current) => current.filter((attachment) => attachment.id !== attachmentMenu.id))
       setRecentAttachmentFiles((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== attachmentMenu.id)))
-      onToast({ type: 'success', message: 'Attachment hidden', detail: 'Available in Timeline > Attachment history. Expenses are unchanged.' })
+      onToast({ type: 'success', message: 'Attachment hidden', detail: 'Available in Files > Hidden files. Expenses are unchanged.' })
     } catch (error) {
       onToast({ type: 'error', message: 'Unable to delete attachment', detail: errorMessage(error) })
     }
@@ -4615,6 +4701,30 @@ function JobDetails({
   }
 
 
+  const saveEdit = () => {
+    // The form lives on the Job tab, so show it before the browser checks its fields.
+    if (tab !== 'details') flushSync(() => setTab('details'))
+    editFormRef.current?.requestSubmit()
+  }
+
+  type NextStep = { label: string; icon: ReactNode; run: () => void; waits?: boolean }
+  const takePaymentStep: NextStep = { label: `Take payment ${formatMoney(balance)}`, icon: <Banknote size={20} />, run: openPaymentDialog, waits: true }
+  const finishStep: NextStep = { label: 'Finish job', icon: <Check size={20} />, run: () => onStatusChange(activeJob.id, 'complete') }
+  const nextSteps: NextStep[] = activeJob.status === 'canceled'
+    ? [{ label: 'Reopen order', icon: <RotateCcw size={20} />, run: () => onStatusChange(activeJob.id, 'scheduled') }]
+    : activeJob.status === 'new' || activeJob.status === 'scheduled'
+      ? [{ label: 'Start job', icon: <Play size={20} />, run: () => onStatusChange(activeJob.id, 'in_progress') }]
+      : balance > 0
+        ? [activeJob.status === 'in_progress' ? { ...finishStep, label: 'Finish' } : { label: 'Invoice', icon: <ReceiptText size={20} />, run: () => setInvoicePreviewOpen(true), waits: true }, takePaymentStep]
+        : activeJob.status === 'in_progress'
+          ? total > 0
+            ? [finishStep]
+            : [{ ...finishStep, label: 'Finish' }, { label: 'Add work and parts', icon: <Plus size={20} />, run: () => { setTab('finance'); setAddWorkRequested(true) }, waits: true }]
+          : [
+              { label: 'Ask for a review', icon: <Star size={20} />, run: () => customerMessage.prepare('review', activeJob), waits: true },
+              { label: 'Send invoice', icon: <Send size={20} />, run: () => setInvoicePreviewOpen(true), waits: true },
+            ]
+
   const priceBookEditorModal = priceBookDraft && typeof document !== 'undefined'
     ? createPortal(
       <div
@@ -4639,39 +4749,7 @@ function JobDetails({
               <X size={18} />
             </button>
           </div>
-          <label>
-            Name
-            <input ref={priceBookNameInputRef} value={priceBookDraft.name} onChange={(event) => setPriceBookDraft((current) => current ? { ...current, name: event.target.value } : current)} required />
-          </label>
-          <label>
-            Description
-            <textarea value={priceBookDraft.description} onChange={(event) => setPriceBookDraft((current) => current ? { ...current, description: event.target.value } : current)} rows={3} />
-          </label>
-          <div className="item-money-grid">
-            <label>
-              Category
-              <input value={priceBookDraft.category} onChange={(event) => setPriceBookDraft((current) => current ? { ...current, category: event.target.value } : current)} />
-            </label>
-            <label>
-              Unit price
-              <input
-                inputMode="decimal"
-                min="0"
-                step="0.01"
-                type="text"
-                value={priceBookDraft.unitPriceInput ?? ''}
-                onChange={(event) => setPriceBookDraft((current) => current ? { ...current, unitPriceInput: event.target.value } : current)}
-              />
-            </label>
-          </div>
-          <label className="compact-check">
-            <input
-              type="checkbox"
-              checked={priceBookDraft.taxable}
-              onChange={(event) => setPriceBookDraft((current) => current ? { ...current, taxable: event.target.checked } : current)}
-            />
-            Taxable
-          </label>
+          <PriceBookFields draft={priceBookDraft} nameRef={priceBookNameInputRef} onChange={patch => setPriceBookDraft(current => current ? { ...current, ...patch } : current)} />
           {priceBookSaveError ? <div className="empty-state compact error-state">{priceBookSaveError}</div> : null}
           <div className="modal-actions">
             <button type="button" onClick={() => closePriceBookEditor()} disabled={priceBookSaving}>Cancel</button>
@@ -4684,24 +4762,32 @@ function JobDetails({
     : null
 
   return (
-    <div className="details-panel details-page-panel workiz-job-detail">
+    <div className="job-detail">
       {priceBookEditorModal}
-      <header className="workiz-job-header">
-        <div className="job-heading-source">
-          <h3>Job #{orderNumber}</h3>
-        </div>
+      <header className="job-head">
+        <button type="button" className="ui-icon" aria-label="Back" onClick={onBack}><ArrowLeft size={22} /></button>
+        <span className="job-number">Order {orderNumber}</span>
+        <button type="button" className={`ui-tag status-button ${activeJob.status}`} aria-label={`Status: ${statusLabels[activeJob.status]}. Change`} onClick={() => setStatusOpen(true)}>{statusLabels[activeJob.status]}<ChevronDown size={16} /></button>
+        <button type="button" className="ui-icon" aria-label="More actions" onClick={() => setActionsOpen(true)}><MoreHorizontal size={22} /></button>
       </header>
 
-      <div className="job-tabs workiz-tabs" role="tablist" aria-label="Order sections" data-disable-swipe-back>
-        <button className={tab === 'details' ? 'active' : ''} type="button" onClick={() => setTab('details')}>
-          Details
-        </button>
-        <button className={tab === 'finance' ? 'active' : ''} type="button" onClick={() => setTab('finance')}>
-          Finance
-        </button>
-        <button className={tab === 'timeline' ? 'active' : ''} type="button" onClick={() => setTab('timeline')}>
-          Timeline
-        </button>
+      <div className="job-summary">
+        <h1>{activeJob.appliance || 'Appliance repair'}</h1>
+        <p><UserRound size={18} aria-hidden="true" />{activeJob.customer || 'Customer name'}</p>
+        <p><Clock3 size={18} aria-hidden="true" />{scheduleLine}</p>
+        <p><MapPin size={18} aria-hidden="true" />{activeJob.address || 'Service address'}</p>
+        <div className="job-quick" role="group" aria-label="Job actions">
+          <a href={mapsDirectionsUrl(activeJob.address)} target="_blank" rel="noreferrer"><Navigation size={22} />Navigate</a>
+          <a href={`tel:${activeJob.phone}`}><Phone size={22} />Call</a>
+          <a href={`sms:${activeJob.phone}`}><MessageSquare size={22} />Text</a>
+          <button type="button" disabled={!detailsReady || customerMessage.busy} onClick={() => customerMessage.prepare('eta', activeJob)}><Clock3 size={22} />ETA</button>
+        </div>
+      </div>
+
+      <div className="job-tabs" role="tablist" aria-label="Order sections" data-disable-swipe-back>
+        {([['details', 'Job'], ['finance', 'Money'], ['files', attachmentCount ? `Files ${attachmentCount}` : 'Files']] as const).map(([key, label]) => (
+          <button key={key} role="tab" aria-selected={tab === key} type="button" onClick={() => openTab(key)}>{label}</button>
+        ))}
       </div>
 
       {!detailsReady ? (
@@ -4724,187 +4810,17 @@ function JobDetails({
       ) : null}
 
       {tab === 'details' ? (
-        <form className="workiz-details" onSubmit={submitJobEdit}>
-          <a className="workiz-map" href={mapsDirectionsUrl(activeJob.address)} target="_blank" rel="noreferrer" aria-label="Open navigation" data-disable-swipe-back>
-            <iframe title="Service location map" src={mapPreviewUrl} loading="lazy" data-disable-swipe-back />
-          </a>
-
-          <div className="workiz-quick-actions" aria-label="Job actions">
-            {hasAiCall ? (
-              <button type="button" onClick={() => setCallRecordingOpen(true)} aria-label="Listen to AI receptionist call">
-                <span><Headphones size={26} /></span>
-                Listen
-              </button>
-            ) : (
-              <button type="button" onClick={() => onStatusChange(activeJob.id, 'in_progress')}>
-                <span><PlayCircle size={26} /></span>
-                Start
-              </button>
-            )}
-            <a href={mapsDirectionsUrl(activeJob.address)} target="_blank" rel="noreferrer">
-              <span><Truck size={26} /></span>
-              Navigate
-            </a>
-            <button type="button" onClick={openPaymentDialog} disabled={!detailsReady || paymentBusy}>
-              <span><CreditCard size={26} /></span>
-              Pay
+        <form className="job-form" id="job-edit" ref={editFormRef} onSubmit={submitJobEdit}>
+          <section>
+            <h2>Visit</h2>
+            <button className="ui-line" type="button" onClick={() => setScheduleDialogOpen(true)}>
+              <CalendarDays size={22} />
+              <span>{scheduleLine}<small>Change date or time</small></span>
+              <ChevronRight size={20} />
             </button>
-            <button type="button" onClick={() => setPartsOpen(true)} disabled={!detailsReady} title="AI Parts Search">
-              <span><Bot size={26} /></span>
-              Parts
-            </button>
-            <button type="button" onClick={openAttachments} disabled={!detailsReady}>
-              <span><Paperclip size={26} /></span>
-              Attach
-            </button>
-            <input
-              ref={attachmentInputRef}
-              accept={acceptedAttachmentTypes}
-              multiple
-              type="file"
-              className="visually-hidden-file"
-              onChange={(event) => handleAttachmentFiles(event.currentTarget.files, event.currentTarget)}
-            />
-          </div>
-
-          <section className="workiz-section">
-            <h4>Job name</h4>
-            <label className="workiz-edit-row">
-              <Wrench size={25} />
-              <input
-                value={editDraft.appliance}
-                onChange={(event) => setEditDraft((current) => ({ ...current, appliance: event.target.value }))}
-                placeholder="Appliance or job name"
-                disabled={!detailsReady || editSaving}
-              />
-            </label>
-          </section>
-
-          <section className="workiz-section">
-            <h4>Description</h4>
-            <label className="workiz-description-box editable">
-              <textarea
-                value={editDraft.issue}
-                onChange={(event) => setEditDraft((current) => ({ ...current, issue: event.target.value }))}
-                aria-label="Description"
-                placeholder="Customer's description of the problem"
-                rows={5}
-                disabled={!detailsReady || editSaving}
-              />
-            </label>
-          </section>
-
-          <section className="workiz-section">
-            <h4>Status</h4>
-            <div className="workiz-select-row">
-              <Wrench size={25} />
-              <select value={activeJob.status} onChange={(event) => onStatusChange(activeJob.id, event.target.value as JobStatus)}>
-                {(['new', 'scheduled', 'in_progress', 'complete', 'canceled'] as JobStatus[]).map((status) => (
-                  <option key={status} value={status}>
-                    {statusLabels[status]}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={25} />
-            </div>
-          </section>
-
-          <section className="workiz-section">
-            <div className="workiz-section-title-row">
-              <h4>Client</h4>
-              <button type="button" onClick={() => onOpenClient(activeJob.id)}>View client details</button>
-            </div>
-            <button className="workiz-field-row" type="button" onClick={focusClientEditor}>
-              <UsersRound size={25} />
-              <span>{editDraft.customer || 'Customer name'}</span>
-              <ChevronRight size={25} />
-            </button>
-            <div className="workiz-client-edit-grid">
-              <label>
-                Name
-                <input
-                  ref={clientNameInputRef}
-                  value={editDraft.customer}
-                  onChange={(event) => setEditDraft((current) => ({ ...current, customer: event.target.value }))}
-                  disabled={!detailsReady || editSaving}
-                />
-              </label>
-              <label>
-                Phone
-                <input
-                  value={editDraft.phone}
-                  onChange={(event) => setEditDraft((current) => ({ ...current, phone: event.target.value }))}
-                  disabled={!detailsReady || editSaving}
-                />
-              </label>
-            </div>
-            <a className="workiz-field-row" href={mapsDirectionsUrl(activeJob.address)} target="_blank" rel="noreferrer">
-              <MapPin size={25} />
-              <span>{activeJob.address || 'Service address'}</span>
-              <ChevronDown size={25} />
-            </a>
-            <div className="workiz-field-row phone-row">
-              <Phone size={25} />
-              <a href={`tel:${activeJob.phone}`}>{editDraft.phone || activeJob.phone}</a>
-              <span className="workiz-round-actions">
-                <a href={`tel:${activeJob.phone}`} aria-label="Call customer"><Phone size={22} /></a>
-                <a href={`sms:${activeJob.phone}`} aria-label="Message customer"><MessageSquare size={22} /></a>
-              </span>
-            </div>
-            <JobEtaButton key={JSON.stringify([activeJob.id, activeJob.customer, activeJob.phone, activeJob.address])} customer={activeJob.customer} phone={activeJob.phone} address={activeJob.address} disabled={!detailsReady || editSaving} />
-            <label className="workiz-email-row">
-              <Mail size={23} />
-              <input
-                autoComplete="email"
-                placeholder="Customer email"
-                type="email"
-                value={editDraft.email}
-                onChange={(event) => setEditDraft((current) => ({ ...current, email: event.target.value }))}
-                disabled={!detailsReady || editSaving}
-              />
-            </label>
-          </section>
-
-          <section className="workiz-section">
-            <h4>Schedule</h4>
-            <button className="workiz-field-row" type="button" onClick={() => setScheduleDialogOpen(true)}>
-              <CalendarDays size={25} />
-              <span>{scheduleLine}</span>
-              <ChevronDown size={25} />
-            </button>
-          </section>
-
-          <section className="workiz-section">
-            <h4>Job text</h4>
-            <div className="workiz-description-box editable job-text-dictation">
-              <textarea
-                aria-label="Job text"
-                value={editDraft.jobText}
-                onChange={(event) => setEditDraft((current) => ({ ...current, jobText: event.target.value }))}
-                placeholder="Internal job text"
-                rows={4}
-                disabled={!detailsReady || editSaving}
-              />
-              <PartsVoice key={`${activeJob.id}:${editSaving}:${detailsReady}`} mode="text" disabled={!detailsReady || editSaving} language="ru-RU" onResult={text => {
-                if (text) setEditDraft(current => ({ ...current, jobText: current.jobText ? `${current.jobText.trimEnd()}\n${text}` : text }))
-              }} />
-            </div>
-          </section>
-
-          <section className="workiz-section">
-            <h4>Job tags</h4>
-            <button className="workiz-field-row" type="button">
-              <Tag size={25} />
-              <span className={`workiz-tag ${activeJob.status}`}>{statusLabels[activeJob.status]}</span>
-              <ChevronRight size={25} />
-            </button>
-          </section>
-
-          <section className="workiz-section">
-            <h4>Team</h4>
             {canAssignTechnicians ? (
-              <label className="workiz-select-row">
-                <UsersRound size={25} />
+              <label>
+                Technician
                 <select
                   value={activeJob.createdByUserId || ''}
                   onChange={(event) => onAssignTechnician(activeJob.id, event.target.value)}
@@ -4916,75 +4832,131 @@ function JobDetails({
                     </option>
                   ))}
                 </select>
-                <ChevronRight size={25} />
               </label>
             ) : (
-              <div className="workiz-field-row">
-                <UsersRound size={25} />
-                <span>{assignedTechnicianName}</span>
-                <ChevronRight size={25} />
-              </div>
+              <p className="ui-line"><UsersRound size={22} /><span>{assignedTechnicianName}<small>Technician</small></span></p>
             )}
           </section>
 
-          <section className="workiz-section">
-            <h4>Attachments</h4>
-            <button
-              className={`workiz-field-row attachment-count-row ${attachmentCount ? '' : 'muted'}`}
-              type="button"
-              onClick={openAttachments}
-              disabled={!detailsReady}
-            >
-              <Paperclip size={25} />
-              <span>
-                {attachmentsLoading ? 'Loading attachments...' : attachmentCountLabel(attachmentCount)}
-                {attachmentsError ? <small>Attachment storage is temporarily unavailable</small> : null}
-              </span>
-              <ChevronRight size={25} />
+          <section>
+            <h2>Problem</h2>
+            <label>
+              Appliance
+              <input
+                value={editDraft.appliance}
+                onChange={(event) => setEditDraft((current) => ({ ...current, appliance: event.target.value }))}
+                placeholder="Appliance or job name"
+                disabled={!detailsReady || editSaving}
+              />
+            </label>
+            <label>
+              What the client says
+              <textarea
+                value={editDraft.issue}
+                onChange={(event) => setEditDraft((current) => ({ ...current, issue: event.target.value }))}
+                aria-label="Description"
+                placeholder="Customer's description of the problem"
+                rows={4}
+                disabled={!detailsReady || editSaving}
+              />
+            </label>
+          </section>
+
+          <section>
+            <h2>Job notes</h2>
+            <div className="job-text-dictation">
+              <textarea
+                aria-label="Job text"
+                value={editDraft.jobText}
+                onChange={(event) => setEditDraft((current) => ({ ...current, jobText: event.target.value }))}
+                placeholder="Diagnosis, part numbers, what was done. The client doesn't see this."
+                rows={4}
+                disabled={!detailsReady || editSaving}
+              />
+              <PartsVoice key={`${activeJob.id}:${editSaving}:${detailsReady}`} mode="text" disabled={!detailsReady || editSaving} language="ru-RU" onResult={text => {
+                if (text) setEditDraft(current => ({ ...current, jobText: current.jobText ? `${current.jobText.trimEnd()}\n${text}` : text }))
+              }} />
+            </div>
+          </section>
+
+          <section>
+            <h2>Parts</h2>
+            <button className="ui-line" type="button" onClick={() => setPartsOpen(true)} disabled={!detailsReady}>
+              <ScanLine size={22} />
+              <span>Find parts<small>Scan the label, or type a model or part number</small></span>
+              <ChevronRight size={20} />
             </button>
           </section>
-          <div className="job-edit-actions">
-            {editError ? <span role="alert">{editError}</span> : <span>{detailsReady ? 'Only changed fields will be saved.' : 'Load full job details before editing.'}</span>}
-            <button className="back-button" type="button" onClick={cancelEdit} disabled={!editDirty || editSaving}>
-              Cancel
-            </button>
-            <button className="primary-action" type="submit" disabled={!detailsReady || !editDirty || editSaving}>
-              {editSaving ? 'Saving...' : 'Save changes'}
-            </button>
-          </div>
+
+          <section>
+            <h2>Client<button type="button" className="ui-link" onClick={() => onOpenClient(activeJob.id)}>Open client</button></h2>
+            <div className="ui-two">
+              <label>
+                Name
+                <input
+                  value={editDraft.customer}
+                  onChange={(event) => setEditDraft((current) => ({ ...current, customer: event.target.value }))}
+                  disabled={!detailsReady || editSaving}
+                />
+              </label>
+              <label>
+                Phone
+                <input
+                  type="tel"
+                  value={editDraft.phone}
+                  onChange={(event) => setEditDraft((current) => ({ ...current, phone: event.target.value }))}
+                  disabled={!detailsReady || editSaving}
+                />
+              </label>
+            </div>
+            <label>
+              Email
+              <input
+                autoComplete="email"
+                placeholder="Needed to send the invoice"
+                aria-label="Customer email"
+                type="email"
+                value={editDraft.email}
+                onChange={(event) => setEditDraft((current) => ({ ...current, email: event.target.value }))}
+                disabled={!detailsReady || editSaving}
+              />
+            </label>
+          </section>
+
+          {hasAiCall ? (
+            <section>
+              <h2>Booking call</h2>
+              <button className="ui-line" type="button" onClick={() => setCallRecordingOpen(true)}>
+                <Headphones size={22} />
+                <span>Listen to the call with Emily</span>
+                <ChevronRight size={20} />
+              </button>
+            </section>
+          ) : null}
         </form>
       ) : null}
 
       {partsOpen && detailsReady ? <PartsSearch key={activeJob.id} jobId={activeJob.id} token={authToken} orderNumber={orderNumber} onClose={() => setPartsOpen(false)} /> : null}
 
       {tab === 'finance' ? (
-        <section className="finance-section">
-          <div className="fi-client-overview">
-          <div className="finance-client">
-            <strong>{activeJob.customer}</strong>
-            <span>{activeJob.phone}</span>
-            <small>{activeJob.address}</small>
-          </div>
-
-          <div className="finance-summary">
+        <div className="job-money">
+          <div className="money-due">
             <div>
-              <span>Total</span>
-              <strong>{formatMoney(total)}</strong>
-            </div>
-            <div>
-              <span>Balance</span>
               <strong>{formatMoney(balance)}</strong>
+              <span>{balance > 0 ? 'to collect' : total > 0 ? `Paid in full${latestPayment ? `, ${formatPaymentDate(latestPayment.createdAt)}` : ''}` : 'Nothing added yet'}</span>
             </div>
+            <span>{formatMoney(paidTotal)} paid<br />of {formatMoney(total)}</span>
           </div>
-
-          <button className="primary-action wide" type="button" onClick={() => onCreateInvoice(activeJob.id)} disabled={!detailsReady}>
-            <ClipboardList size={18} />
-            Create Invoice
-          </button>
-          <button className="back-button wide" type="button" onClick={() => setInvoicePreviewOpen(true)} disabled={!detailsReady}>
-            <ClipboardList size={18} />
-            View invoice
-          </button>
+          <div className="ui-meter" aria-hidden="true"><i style={{ width: `${total > 0 ? Math.min(100, Math.max(0, paidTotal / total * 100)) : 0}%` }} /></div>
+          <div className="ui-row">
+            <button className="ui-btn" type="button" onClick={openPaymentDialog} disabled={!detailsReady || paymentBusy}>
+              <Banknote size={20} />
+              {paymentBusy ? 'Processing payment' : 'Take payment'}
+            </button>
+            <button className="ui-btn" type="button" onClick={() => setInvoicePreviewOpen(true)} disabled={!detailsReady}>
+              <ReceiptText size={20} />
+              Invoice
+            </button>
           </div>
 
           <FinanceItemsPanel
@@ -4997,6 +4969,8 @@ function JobDetails({
             disabled={!detailsReady}
             backRef={itemFlowBackRef}
             catalogEditorOpen={Boolean(priceBookDraft)}
+            openBook={addWorkRequested}
+            onBookOpened={clearAddWork}
             normalizeItem={normalizeFinanceItemForSave}
             onCommit={(items) => onFinanceItemsChange(activeJob.id, items)}
             onManageCatalog={(item, opener) => openPriceBookEditor(item || emptyPriceBookDraft(), opener)}
@@ -5007,204 +4981,108 @@ function JobDetails({
             }}
           />
 
-          <FinanceDisclosure
-            open={financeSections.payments}
-            title="Payments"
-            onToggle={() => setFinanceSections((current) => ({ ...current, payments: !current.payments }))}
-          >
-            <button className="primary-action wide" type="button" onClick={openPaymentDialog} disabled={!detailsReady || paymentBusy}>
-              <CreditCard size={18} />
-              {paymentBusy ? 'Processing payment' : 'Add offline payment'}
+          <section>
+            <h2>Payments</h2>
+            {activeJob.payments.map((payment) => (
+              <article className={`ui-line payment-entry ${payment.status === 'voided' ? 'voided' : ''}`} key={payment.id}>
+                {payment.source === 'offline' ? <Banknote size={22} aria-hidden="true" /> : <CreditCard size={22} aria-hidden="true" />}
+                <span>
+                  {payment.method || 'Payment'}{payment.reference ? ` ${payment.reference}` : ''}{payment.status === 'voided' ? ', voided' : ''}
+                  <small>{formatPaymentDate(payment.createdAt)}{payment.note ? `. ${payment.note}` : ''}</small>
+                </span>
+                <b>{formatMoney(payment.amount)}</b>
+                {isOwner && payment.source === 'offline' && payment.status !== 'voided' ? (
+                  <button className="ui-link danger" type="button" onClick={() => {
+                    setVoidPaymentDraft(payment)
+                    setVoidReason(''); setVoidDisposition('')
+                  }} disabled={paymentBusy}>
+                    Void
+                  </button>
+                ) : null}
+              </article>
+            ))}
+            {activeJob.payments.length ? null : <p className="ui-none">No payments yet</p>}
+          </section>
+
+          {isOwner ? <section className="job-costs">
+            <h2>My costs</h2>
+            {detailsReady ? <ReceiptCosts key={activeJob.id} jobId={activeJob.id} token={authToken} invoiceTotalCents={financeSummary.totalCents} paymentsCents={Math.round(paidTotal * 100)} feesCents={activeJob.payments.filter(p => p.status !== 'voided').reduce((sum, p) => sum + (p.processingFeeCents || 0), 0)} onViewReceipt={photo => setRemotePreview({ items: normalizeGalleryAttachments([], [photo]), index: 0 })} /> : null}
+          </section> : null}
+        </div>
+      ) : null}
+
+      {filesVisited ? (
+        <div className="job-files" hidden={tab !== 'files'}>
+          <AttachmentsGallery
+            key={authToken ?? 'local'}
+            open={tab === 'files'}
+            attachments={combinedAttachments}
+            uploads={uploadItems}
+            recentFiles={recentAttachmentFiles}
+            activeJobId={activeJob.id}
+            token={authToken}
+            disabled={!detailsReady || attachmentsLoading || Boolean(attachmentsError)}
+            attachmentsError={attachmentsError}
+            attachmentsLoading={attachmentsLoading}
+            fileInputRef={fileInputRef}
+            galleryInputRef={galleryInputRef}
+            cameraInputRef={cameraInputRef}
+            videoInputRef={videoInputRef}
+            onFiles={(files, input) => handleAttachmentFiles(files, input)}
+            onOpen={openAttachment}
+            onOpenMenu={(attachment) => setAttachmentMenu(attachment)}
+            onRetryList={() => void loadAttachmentMetadata()}
+          />
+          {detailsReady ? <AttachmentHistory key={r2Attachments.length} jobId={activeJob.id} token={authToken} onOpen={photo => setRemotePreview({ items: normalizeGalleryAttachments([], [photo]), index: 0 })} /> : null}
+        </div>
+      ) : null}
+
+      <div className="job-next">
+        {editDirty || editSaving ? <>
+          {editError ? <p role="alert">{editError}</p> : null}
+          <button className="ui-btn" type="button" onClick={cancelEdit} disabled={editSaving}>Cancel</button>
+          <button className="ui-btn go" type="button" onClick={saveEdit} disabled={!detailsReady || editSaving}><Check size={20} />{editSaving ? 'Saving...' : 'Save changes'}</button>
+        </> : nextSteps.map((step, index) => (
+          <button key={step.label} className={`ui-btn${index === nextSteps.length - 1 ? ' go' : ''}`} type="button" onClick={step.run} disabled={step.waits && (!detailsReady || paymentBusy)}>{step.icon}{step.label}</button>
+        ))}
+      </div>
+
+      {statusOpen ? <Sheet title="Status" note={`Order ${orderNumber}`} onClose={() => setStatusOpen(false)}>
+        <div className="ui-menu" role="group" aria-label="Job status">
+          {(['new', 'scheduled', 'in_progress', 'complete', 'canceled'] as JobStatus[]).map(status => (
+            <button key={status} type="button" aria-pressed={activeJob.status === status} onClick={() => { setStatusOpen(false); if (status !== activeJob.status) onStatusChange(activeJob.id, status) }}>
+              {activeJob.status === status ? <Check size={21} /> : <span className={`status-dot ${status}`} />}{statusLabels[status]}
             </button>
-            <button className="primary-action wide" type="button" onClick={() => setTapDialogOpen(true)} disabled={!detailsReady || paymentBusy || balance < 0.5}>
-              <CreditCard size={18} />
-              {paymentBusy ? 'Processing payment' : `Tap to Pay ${formatMoney(balance)}`}
-            </button>
-            <div className="payments-list finance-payments-list">
-              {activeJob.payments.length ? (
-                activeJob.payments.map((payment) => (
-                  <article className={`payment-entry ${payment.status === 'voided' ? 'voided' : ''}`} key={payment.id}>
-                    <div className="payment-entry-heading">
-                      <strong>{formatMoney(payment.amount)}</strong>
-                      {isOwner && payment.source === 'offline' && payment.status !== 'voided' ? (
-                        <button className="mini-action danger" type="button" onClick={() => {
-                          setVoidPaymentDraft(payment)
-                          setVoidReason(''); setVoidDisposition('')
-                        }} disabled={paymentBusy}>
-                          Void
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="payment-entry-details">
-                      <span>{payment.method || 'Payment'}{payment.status === 'voided' ? ' · Voided' : ''}</span>
-                      <small>{formatPaymentDate(payment.createdAt)}</small>
-                      {payment.reference ? <small>Ref: {payment.reference}</small> : null}
-                      {payment.note ? <small>{payment.note}</small> : null}
-                    </div>
-                  </article>
-                ))
-              ) : (
-                <div className="empty-state compact">No payments yet</div>
-              )}
-            </div>
-          </FinanceDisclosure>
-          {isOwner ? <FinanceDisclosure className="receipt-disclosure" open={financeSections.costs} title="Costs" onToggle={() => setFinanceSections(current => ({ ...current, costs: !current.costs }))}>
-            <ReceiptCosts key={activeJob.id} jobId={activeJob.id} token={authToken} invoiceTotalCents={financeSummary.totalCents} paymentsCents={Math.round(paidTotal * 100)} feesCents={activeJob.payments.filter(p => p.status !== 'voided').reduce((sum, p) => sum + (p.processingFeeCents || 0), 0)} onViewReceipt={photo => setRemotePreview({ items: normalizeGalleryAttachments([], [photo]), index: 0 })} />
-          </FinanceDisclosure> : null}
-          {(['estimates', 'timesheets'] as const).map((section) => (
-            <FinanceDisclosure
-              key={section}
-              open={financeSections[section]}
-              title={section[0].toUpperCase() + section.slice(1)}
-              onToggle={() => setFinanceSections((current) => ({ ...current, [section]: !current[section] }))}
-            >
-              <p className="finance-stage-note">Coming in next stage.</p>
-            </FinanceDisclosure>
           ))}
+        </div>
+      </Sheet> : null}
 
-        </section>
-      ) : null}
+      {actionsOpen ? <Sheet title={activeJob.appliance || 'Order'} note={`Order ${orderNumber}`} onClose={() => setActionsOpen(false)}>
+        <div className="ui-menu">
+          {activeJob.status !== 'complete' ? <button type="button" onClick={() => { setActionsOpen(false); onStatusChange(activeJob.id, 'complete') }}><Check size={21} />Mark as done</button> : null}
+          <button type="button" onClick={() => { setActionsOpen(false); setScheduleDialogOpen(true) }}><CalendarDays size={21} />Change the visit</button>
+          <button type="button" disabled={!detailsReady} onClick={() => { setActionsOpen(false); customerMessage.prepare('review', activeJob) }}><Star size={21} />Ask for a review</button>
+          <button type="button" disabled={!detailsReady} onClick={() => { setActionsOpen(false); setInvoicePreviewOpen(true) }}><ReceiptText size={21} />Invoice</button>
+          {activeJob.status !== 'canceled' ? <button type="button" onClick={() => { setActionsOpen(false); onStatusChange(activeJob.id, 'canceled') }}><X size={21} />Cancel order</button> : null}
+          <button type="button" className="danger" onClick={() => { setActionsOpen(false); onDelete(activeJob.id) }}><Trash2 size={21} />Delete order</button>
+        </div>
+      </Sheet> : null}
 
-      {tab === 'timeline' ? (
-        <section className="finance-section">
-          {detailsReady ? <AttachmentHistory jobId={activeJob.id} token={authToken} onOpen={photo => setRemotePreview({ items: normalizeGalleryAttachments([], [photo]), index: 0 })} /> : null}
-          <div className="finance-summary">
-            <div>
-              <span>Total</span>
-              <strong>{formatMoney(total)}</strong>
-            </div>
-            <div>
-              <span>Paid</span>
-              <strong>{formatMoney(paidTotal)}</strong>
-            </div>
-            <div>
-              <span>Balance</span>
-              <strong>{formatMoney(balance)}</strong>
-            </div>
-          </div>
+      <CustomerMessageSheet message={customerMessage} />
 
-          {activeJob.paid && latestPayment ? (
-            <div className="timeline-payment-confirmation" role="status" aria-label="Paid order">
-              <span className="timeline-paid-badge"><CheckCircle2 size={16} />Paid</span>
-              <span className="timeline-paid-meta">
-                <strong>{formatMoney(paidTotal)}</strong>
-                <small>{formatPaymentDate(latestPayment.createdAt)}</small>
-              </span>
-            </div>
-          ) : null}
-            <button className="primary-action wide" type="button" onClick={openPaymentDialog} disabled={!detailsReady || paymentBusy}>
-              <CreditCard size={18} />
-              {paymentBusy ? 'Processing payment' : 'Add offline payment'}
-            </button>
-          <button className="primary-action wide" type="button" onClick={() => setTapDialogOpen(true)} disabled={!detailsReady || paymentBusy || balance < 0.5}>
-            <CreditCard size={18} />
-            {paymentBusy ? 'Processing payment' : `Tap to Pay ${formatMoney(balance)}`}
-          </button>
-
-          <div className="payments-list">
-            {activeJob.payments.length ? (
-              activeJob.payments.map((payment) => (
-                <article className={`payment-entry ${payment.status === 'voided' ? 'voided' : ''}`} key={payment.id}>
-                  <div>
-                    <strong>{formatMoney(payment.amount)}</strong>
-                    <span>{payment.method || 'Payment'}{payment.status === 'voided' ? ' · Voided' : ''}</span>
-                    {payment.reference ? <small>Ref: {payment.reference}</small> : null}
-                  </div>
-                  <small>{formatPaymentDate(payment.createdAt)}</small>
-                </article>
-              ))
-            ) : (
-              <div className="empty-state compact">No payments yet</div>
-            )}
-          </div>
-
-          {detailsReady ? (
-            <>
-              <button className="back-button wide" type="button" onClick={() => setInvoicePreviewOpen(true)} disabled={!detailsReady}>
-                <ClipboardList size={18} />
-                View invoice
-              </button>
-              <button className="primary-action wide" type="button" onClick={() => onSendInvoice(activeJob.id)} disabled={!detailsReady}>
-                <ClipboardList size={18} />
-                Send invoice
-              </button>
-            </>
-          ) : null}
-        </section>
-      ) : null}
-
-      {tapDialogOpen ? <TapPaymentDialog
-        totalCents={financeSummary.totalCents}
-        paidCents={financeSummary.paidCents}
-        balanceCents={financeSummary.balanceCents}
-        items={financeItems.map(item => ({ id: item.id, label: item.label, cents: normalizeFinanceItemForSave(item).lineTotalCents || 0 }))}
-        onCancel={() => setTapDialogOpen(false)}
-        onCollect={amount => { setTapDialogOpen(false); onCollectTapToPay(activeJob.id, amount) }}
-      /> : null}
       {invoicePreviewOpen ? (
-        <InvoicePreview job={activeJob} orderNumber={orderNumber} onClose={() => setInvoicePreviewOpen(false)} />
-      ) : null}
-
-      {attachmentsVisited ? (
-        <AttachmentsScreen
-          key={authToken ?? 'local'}
-          open={attachmentsOpen}
-          attachments={combinedAttachments}
-          uploads={uploadItems}
-          recentFiles={recentAttachmentFiles}
-          activeJobId={activeJob.id}
-          token={authToken}
-          attachmentsError={attachmentsError}
-          attachmentsLoading={attachmentsLoading}
-          fileInputRef={fileInputRef}
-          galleryInputRef={galleryInputRef}
-          cameraInputRef={cameraInputRef}
-          videoInputRef={videoInputRef}
-          onBack={() => {
-            if (uploadItems.some((item) => item.state === 'validating' || item.state === 'creating' || item.state === 'uploading' || item.state === 'finalizing')) {
-              if (!window.confirm('Cancel active attachment upload?')) return
-              cancelActiveUploads(uploadControllersRef.current)
-            }
-            uploadGenerationRef.current += 1
-            setAttachmentsOpen(false)
-          }}
-          onAdd={() => setAttachmentAction('add')}
-          onFiles={(files, input) => handleAttachmentFiles(files, input)}
-          onOpen={openAttachment}
-          onOpenMenu={(attachment) => setAttachmentMenu(attachment)}
-          onRetryList={() => void loadAttachmentMetadata()}
-        />
-      ) : null}
-
-      {attachmentAction === 'add' ? (
-        <AttachmentAddSheet
-          cameraInputRef={cameraInputRef}
-          videoInputRef={videoInputRef}
-          galleryInputRef={galleryInputRef}
-          fileInputRef={fileInputRef}
-          disabled={Boolean(attachmentsError)}
-          onClose={() => setAttachmentAction(null)}
-          onFiles={(files, input) => handleAttachmentFiles(files, input)}
-        />
+        <InvoicePreview job={activeJob} orderNumber={orderNumber} onClose={() => setInvoicePreviewOpen(false)} onCreate={() => onCreateInvoice(activeJob.id)} onSend={() => onSendInvoice(activeJob.id)} />
       ) : null}
 
       {attachmentMenu && !attachmentAction ? (
-        <AttachmentActionSheet
-          attachment={attachmentMenu}
-          onClose={() => setAttachmentMenu(null)}
-          onView={() => {
-            const nextAttachment = attachmentMenu
-            setAttachmentMenu(null)
-            openAttachment(nextAttachment)
-          }}
-          onDownload={() => {
-            const nextAttachment = attachmentMenu
-            setAttachmentMenu(null)
-            downloadAttachment(nextAttachment)
-          }}
-          onRename={() => startRenameAttachment(attachmentMenu)}
-          onDelete={() => setAttachmentAction('delete')}
-        />
+        <Sheet title={attachmentMenu.displayName} onClose={() => setAttachmentMenu(null)}>
+          <div className="ui-menu" role="group" aria-label="Attachment actions">
+            <button type="button" onClick={() => { setAttachmentMenu(null); openAttachment(attachmentMenu) }}><Eye size={21} />View</button>
+            <button type="button" onClick={() => { setAttachmentMenu(null); downloadAttachment(attachmentMenu) }}><Download size={21} />Download</button>
+            {attachmentMenu.source === 'r2' ? <button type="button" onClick={() => startRenameAttachment(attachmentMenu)}><Pencil size={21} />Rename</button> : null}
+            {attachmentMenu.source === 'r2' ? <button type="button" className="danger" onClick={() => setAttachmentAction('delete')}><Trash2 size={21} />Delete</button> : null}
+          </div>
+        </Sheet>
       ) : null}
 
       {attachmentAction === 'rename' && attachmentMenu ? (
@@ -5233,7 +5111,7 @@ function JobDetails({
               <h3>Delete attachment?</h3>
               <span>{attachmentMenu.displayName}</span>
             </div>
-            <p className="attachment-dialog-copy">Hide this file from Attachments? The original will remain in Timeline &gt; Attachment history. Recorded expenses will not change.</p>
+            <p className="attachment-dialog-copy">Hide this file from Attachments? The original will remain in Hidden files. Recorded expenses will not change.</p>
             <div className="modal-actions">
               <button className="back-button" type="button" onClick={() => setAttachmentAction(null)}>Cancel</button>
               <button className="primary-action danger" type="button" onClick={() => void deleteSelectedAttachment()}>Delete</button>
@@ -5267,11 +5145,11 @@ function JobDetails({
         />
       ) : null}
 
-      {scheduleDialogOpen ? (
+      {scheduleDialogOpen ? createPortal(
         <div className="modal-backdrop" role="presentation" data-disable-swipe-back>
           <form className="payment-modal schedule-modal" onSubmit={submitSchedule}>
             <div className="panel-heading">
-              <h3>Edit schedule</h3>
+              <h3>Change the visit</h3>
               <span>{activeJob.customer}</span>
             </div>
             <label>
@@ -5285,7 +5163,7 @@ function JobDetails({
                 disabled={scheduleSaving}
               />
             </label>
-            <ServiceTimePicker value={scheduleWindow} onChange={setScheduleWindow} disabled={scheduleSaving} />
+            <VisitWindows value={scheduleWindow} onChange={setScheduleWindow} disabled={scheduleSaving} />
             <div className="modal-actions">
               <button className="back-button" type="button" onClick={() => setScheduleDialogOpen(false)} disabled={scheduleSaving}>
                 Cancel
@@ -5295,22 +5173,27 @@ function JobDetails({
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body,
       ) : null}
 
       {paymentDialogOpen ? createPortal(
         <div className="modal-backdrop" role="presentation" data-disable-swipe-back onMouseDown={(event) => {
           if (event.target === event.currentTarget) closePaymentDialog()
         }}>
-          <form className="payment-modal offline-payment-modal" onSubmit={submitPayment}>
+          <form className="payment-modal offline-payment-modal" role="dialog" aria-modal="true" aria-label="Take payment" onSubmit={submitPayment}>
             <div className="panel-heading">
-              <h3>Add offline payment</h3>
-              <span>{formatMoney(balance)} balance · no Stripe fee</span>
+              <h3>Take payment</h3>
+              <span>{formatMoney(balance)} to collect of {formatMoney(total)}</span>
             </div>
             {financeSummary.balanceCents <= 0 ? (
-              <p role="status">The current invoice is fully paid. To record another payment for parts or repairs, first add those charges in Items. Your previous payments will stay on this job.</p>
+              <p role="status">The current invoice is fully paid. To record another payment for parts or repairs, first add those charges in Work and parts. Your previous payments will stay on this job.</p>
             ) : null}
-            {paymentError ? <p className="form-error" role="alert">{paymentError}</p> : null}
+            <div className="ui-chips" role="group" aria-label="Payment method">
+              {([{ value: 'tap', label: 'Tap to Pay' }, ...offlinePaymentMethods] as { value: OfflinePaymentMethod | 'tap'; label: string }[]).map(method => (
+                <button key={method.value} type="button" aria-pressed={paymentMethod === method.value} onClick={() => { setPaymentMethod(method.value); setPaymentError('') }}>{method.label}</button>
+              ))}
+            </div>
             <PaymentAmountFields
               totalCents={financeSummary.totalCents}
               paidCents={financeSummary.paidCents}
@@ -5320,17 +5203,8 @@ function JobDetails({
               onAmountChange={value => { setPaymentAmount(value); setPaymentError('') }}
               disabled={paymentBusy}
             />
-            <label>
-              Method
-              <select value={paymentMethod} onChange={(event) => {
-                setPaymentMethod(event.target.value as OfflinePaymentMethod)
-                setPaymentError('')
-              }}>
-                {offlinePaymentMethods.map((method) => (
-                  <option key={method.value} value={method.value}>{method.label}</option>
-                ))}
-              </select>
-            </label>
+            {paymentMethod === 'tap' ? <p className="ui-hint">{isNativeApp ? 'The client holds the card to this phone.' : 'Works in the Android app, where the phone reads the card.'}</p> : <>
+            <div className="ui-two">
             <label>
               Date received
               <input
@@ -5353,17 +5227,20 @@ function JobDetails({
                 placeholder={paymentMethod === 'check' ? 'Required for checks' : 'Optional'}
               />
             </label>
+            </div>
             <label>
               Note
               <textarea
                 value={paymentNote}
                 onChange={(event) => setPaymentNote(event.target.value)}
                 maxLength={1000}
-                rows={3}
+                rows={2}
                 placeholder="Optional internal note"
               />
             </label>
-            {isNativeApp ? (
+            </>}
+            {paymentError ? <p className="form-error" role="alert">{paymentError}</p> : null}
+            {isNativeApp && paymentMethod === 'tap' ? (
               <button className="back-button wide" type="button" onClick={onEnableBluetooth}>
                 <Smartphone size={18} />
                 Enable Tap to Pay Bluetooth
@@ -5374,7 +5251,7 @@ function JobDetails({
                 Cancel
               </button>
               <button className="primary-action" disabled={paymentBusy} type="submit">
-                {paymentBusy ? 'Saving...' : 'Save payment'}
+                {paymentBusy ? 'Saving...' : paymentMethod === 'tap' ? 'Tap to Pay' : 'Save payment'}
               </button>
             </div>
           </form>
@@ -5425,21 +5302,20 @@ function JobDetails({
   )
 }
 
-function AttachmentsScreen({
+function AttachmentsGallery({
   open,
   attachments,
   uploads,
   recentFiles,
   activeJobId,
   token,
+  disabled,
   attachmentsError,
   attachmentsLoading,
   fileInputRef,
   galleryInputRef,
   cameraInputRef,
   videoInputRef,
-  onBack,
-  onAdd,
   onFiles,
   onOpen,
   onOpenMenu,
@@ -5451,32 +5327,26 @@ function AttachmentsScreen({
   recentFiles: Record<string, File>
   activeJobId: string
   token?: string
+  disabled: boolean
   attachmentsError: string
   attachmentsLoading: boolean
   fileInputRef: RefObject<HTMLInputElement | null>
   galleryInputRef: RefObject<HTMLInputElement | null>
   cameraInputRef: RefObject<HTMLInputElement | null>
   videoInputRef: RefObject<HTMLInputElement | null>
-  onBack: () => void
-  onAdd: () => void
   onFiles: (files: FileList | null, input?: HTMLInputElement | null) => void
   onOpen: (attachment: GalleryAttachment) => void
   onOpenMenu: (attachment: GalleryAttachment) => void
   onRetryList: () => void
 }) {
-  return createPortal(
-    <section className="attachments-screen" aria-label="Attachments" data-disable-swipe-back hidden={!open} style={open ? undefined : { display: 'none' }}>
-      <header className="attachments-screen-header">
-        <button className="workiz-icon-button" type="button" onClick={onBack} aria-label="Back to job">
-          <ChevronLeft size={30} />
-        </button>
-        <h3>Attachments</h3>
-        <button className="workiz-icon-button" type="button" onClick={onAdd} disabled={attachmentsLoading || Boolean(attachmentsError)} aria-label="Add attachment">
-          <Plus size={30} />
-        </button>
-      </header>
-
-      <div className="attachments-screen-body">
+  return (
+    <section className="attachments-gallery" aria-label="Attachments">
+        <div className="job-quick" role="group" aria-label="Add attachment">
+          <button type="button" disabled={disabled} onClick={() => cameraInputRef.current?.click()}><Camera size={22} />Photo</button>
+          <button type="button" disabled={disabled} onClick={() => videoInputRef.current?.click()}><Video size={22} />Video</button>
+          <button type="button" disabled={disabled} onClick={() => galleryInputRef.current?.click()}><ImageIcon size={22} />Gallery</button>
+          <button type="button" disabled={disabled} onClick={() => fileInputRef.current?.click()}><Paperclip size={22} />File</button>
+        </div>
         {attachmentsError ? (
           <div className="empty-state compact error-state">
             <strong>Attachment storage is temporarily unavailable</strong>
@@ -5513,7 +5383,7 @@ function AttachmentsScreen({
                     <small>{attachmentDateLabel(attachment.createdAt)} · {formatFileSize(attachment.sizeBytes)}</small>
                   </span>
                 </button>
-                <button className="workiz-icon-button" type="button" onClick={() => onOpenMenu(attachment)} aria-label="Attachment actions">
+                <button className="ui-icon" type="button" onClick={() => onOpenMenu(attachment)} aria-label={`Actions for ${attachment.displayName}`}>
                   <MoreHorizontal size={24} />
                 </button>
               </article>
@@ -5522,7 +5392,7 @@ function AttachmentsScreen({
         ) : !attachmentsLoading && !uploads.some((item) => !['failed', 'canceled', 'complete'].includes(item.state)) ? (
           <div className="empty-state compact">
             <strong>No attachments</strong>
-            <span>Add photos, videos, or documents from this screen.</span>
+            <span>Add a photo of the model label first. It helps to find parts.</span>
           </div>
         ) : null}
 
@@ -5530,9 +5400,7 @@ function AttachmentsScreen({
         <input ref={videoInputRef} className="visually-hidden-file" type="file" accept="video/*" capture="environment" onChange={(event) => onFiles(event.currentTarget.files, event.currentTarget)} />
         <input ref={galleryInputRef} className="visually-hidden-file" type="file" accept="image/*,video/*" multiple onChange={(event) => onFiles(event.currentTarget.files, event.currentTarget)} />
         <input ref={fileInputRef} className="visually-hidden-file" type="file" accept={acceptedAttachmentTypes} multiple onChange={(event) => onFiles(event.currentTarget.files, event.currentTarget)} />
-      </div>
-    </section>,
-    document.body,
+    </section>
   )
 }
 
@@ -5639,75 +5507,6 @@ function LegacyThumb({ attachment }: { attachment: AttachmentLike }) {
   const { url } = useLegacyImage(attachment)
 
   return url ? <img src={url} alt="" loading="lazy" /> : null
-}
-
-function AttachmentAddSheet({
-  cameraInputRef,
-  videoInputRef,
-  galleryInputRef,
-  fileInputRef,
-  disabled,
-  onClose,
-  onFiles,
-}: {
-  cameraInputRef: RefObject<HTMLInputElement | null>
-  videoInputRef: RefObject<HTMLInputElement | null>
-  galleryInputRef: RefObject<HTMLInputElement | null>
-  fileInputRef: RefObject<HTMLInputElement | null>
-  disabled: boolean
-  onClose: () => void
-  onFiles: (files: FileList | null, input?: HTMLInputElement | null) => void
-}) {
-  const choose = (input: HTMLInputElement | null) => {
-    if (disabled) return
-    input?.click()
-    onClose()
-  }
-
-  return createPortal(
-    <div className="bottom-sheet-backdrop" data-disable-swipe-back>
-      <section className="attachment-bottom-sheet" aria-label="Add attachment">
-        <button type="button" onClick={() => choose(cameraInputRef.current)} disabled={disabled}>Take a picture</button>
-        <button type="button" onClick={() => choose(videoInputRef.current)} disabled={disabled}>Record a video</button>
-        <button type="button" onClick={() => choose(galleryInputRef.current)} disabled={disabled}>Choose from gallery</button>
-        <button type="button" onClick={() => choose(fileInputRef.current)} disabled={disabled}>Choose a file</button>
-        <button type="button" onClick={onClose}>Cancel</button>
-        <input className="visually-hidden-file" type="file" accept={acceptedAttachmentTypes} onChange={(event) => onFiles(event.currentTarget.files, event.currentTarget)} />
-      </section>
-    </div>,
-    document.body,
-  )
-}
-
-function AttachmentActionSheet({
-  attachment,
-  onClose,
-  onView,
-  onDownload,
-  onRename,
-  onDelete,
-}: {
-  attachment: GalleryAttachment
-  onClose: () => void
-  onView: () => void
-  onDownload: () => void
-  onRename: () => void
-  onDelete: () => void
-}) {
-  const isR2 = attachment.source === 'r2'
-  return createPortal(
-    <div className="bottom-sheet-backdrop" data-disable-swipe-back>
-      <section className="attachment-bottom-sheet" aria-label="Attachment actions">
-        <strong>{attachment.displayName}</strong>
-        <button type="button" onClick={onView}>View</button>
-        <button type="button" onClick={onDownload}>Download</button>
-        {isR2 ? <button type="button" onClick={onRename}>Rename</button> : null}
-        {isR2 ? <button type="button" onClick={onDelete}>Delete</button> : null}
-        <button type="button" onClick={onClose}>Cancel</button>
-      </section>
-    </div>,
-    document.body,
-  )
 }
 
 function AttachmentDialogPortal({ children }: { children: ReactNode }) {
@@ -6087,7 +5886,7 @@ function RemoteAttachmentPreview({
           setFullResolution(true)
         }}>Full resolution</button> : null}
         {!isImage ? <header>
-          <button className="workiz-icon-button" type="button" onClick={onClose} aria-label="Close attachment">
+          <button className="ui-icon" type="button" onClick={onClose} aria-label="Close attachment">
             <X size={28} />
           </button>
           <strong>{attachment.displayName}</strong>
@@ -6185,7 +5984,7 @@ function TimeOffDialog({
           <span>All day</span>
         </label>
         {!allDay ? (
-          <ServiceTimePicker value={windows.join('; ')} onChange={value => setWindows(parseServiceWindows(value))} />
+          <VisitWindows value={windows.join('; ')} onChange={value => setWindows(parseServiceWindows(value))} />
         ) : null}
         <label>
           Reason
@@ -6235,6 +6034,10 @@ export function ScheduleTimeline({
   showingSearchResults,
   orderNumbers,
   todayDate,
+  focusDate = todayDate,
+  focusRequest = 0,
+  embedded = false,
+  selectedId,
   onOpenJob,
   onDoneJob,
   onCancelJob,
@@ -6250,32 +6053,46 @@ export function ScheduleTimeline({
   showingSearchResults: boolean
   orderNumbers: Map<string, string>
   todayDate: string
+  focusDate?: string
+  focusRequest?: number
+  embedded?: boolean
+  selectedId?: string
   onOpenJob: (id: string) => void
   onDoneJob: (id: string) => void
   onCancelJob: (id: string) => void
   onDeleteJob: (id: string) => void
 }) {
-  const [openMenuJobId, setOpenMenuJobId] = useState<string | null>(null)
+  const [menuJob, setMenuJob] = useState<Job | null>(null)
 
   const timelineRef = useRef<HTMLElement>(null)
   const positionedDate = useRef('')
-  const datedGroups = ensureTodayScheduleGroup(groups, todayDate)
+  const datedGroups = ensureScheduleGroup(ensureScheduleGroup(groups, todayDate), focusDate)
   const visibleGroups = withTimeOffDates(showingSearchResults || loading || error ? groups : datedGroups, showingSearchResults ? [] : blocks)
+  const nextJob = showingSearchResults || embedded ? null : nextVisit(groups, todayDate)
 
   useLayoutEffect(() => {
-    if (loading || error || showingSearchResults || positionedDate.current === todayDate) return
-    const target = timelineRef.current?.querySelector<HTMLElement>('[data-today] .schedule-day-row')
-    if (!target) return
-    positionedDate.current = todayDate
-    target.scrollIntoView({ block: 'start', behavior: 'instant' })
+    if (loading || error || showingSearchResults) return
+    const target = `${todayDate}:${focusDate}:${focusRequest}`
+    if (positionedDate.current === target) return
+    const row = timelineRef.current?.querySelector<HTMLElement>(`[data-day="${embedded ? todayDate : focusDate}"]`)
+    if (!row) return
+    const first = !positionedDate.current
+    positionedDate.current = target
+    if (embedded) {
+      const list = timelineRef.current?.parentElement
+      if (list) list.scrollTop = row.offsetTop - 60
+      return
+    }
+    row.scrollIntoView({ block: 'start', behavior: first ? 'instant' : 'smooth' })
+    if (!first) return
     const initialScroll = window.scrollY
     let cancelled = false
     // Font loading can move the date. Correct once, but never override a user's scroll.
-    void document.fonts.ready.then(() => {
-      if (!cancelled && window.scrollY === initialScroll) target.scrollIntoView({ block: 'start', behavior: 'instant' })
+    void document.fonts?.ready.then(() => {
+      if (!cancelled && window.scrollY === initialScroll) row.scrollIntoView({ block: 'start', behavior: 'instant' })
     })
     return () => { cancelled = true }
-  }, [loading, error, showingSearchResults, todayDate])
+  }, [loading, error, showingSearchResults, todayDate, focusDate, focusRequest, embedded])
 
   if (!visibleGroups.length) {
     const title = loading
@@ -6300,116 +6117,88 @@ export function ScheduleTimeline({
   }
 
   return (
-    <section ref={timelineRef} className="schedule-timeline" aria-label="Scheduled jobs">
-      {visibleGroups.map((group, index) => {
-        const month = formatScheduleMonth(group.date)
-        const showMonth = index === 0 || month !== formatScheduleMonth(visibleGroups[index - 1].date)
-
+    <section ref={timelineRef} className={`schedule-timeline${embedded ? ' embedded' : ''}`} aria-label="Scheduled jobs">
+      {visibleGroups.map(group => {
+        const heading = dayHeading(group.date, todayDate)
         return (
-          <div className="schedule-day-group" key={group.date} data-today={group.date === todayDate || undefined}>
-            {showMonth ? <div className="schedule-month-divider">{month}</div> : null}
-            <div className="schedule-day-row">
-              <div className={`schedule-date-rail ${group.date === todayDate ? 'today' : ''}`}>
-                <span>{formatScheduleWeekday(group.date)}</span>
-                <strong>{formatScheduleDay(group.date)}</strong>
-              </div>
-              <div className="schedule-job-stack">
-                {!group.jobs.length && !group.blocks.length ? <div className="empty-state compact">No jobs scheduled today</div> : null}
-                {scheduleTimelineRows(group).map(row => {
-                  if ('block' in row) {
-                    const { block } = row
-                    return (
-                      <button type="button" className="schedule-time-off" key={`time-off:${block.id}`} onClick={onOpenTimeOff}>
-                        <CalendarPlus size={23} aria-hidden="true" />
-                        <span><strong>Time Off</strong><span>{block.all_day ? 'All day' : formatBookingWindow(block.service_window || '')}</span>{block.reason ? <small>{block.reason}</small> : null}</span>
-                      </button>
-                    )
-                  }
-                  const { job } = row
+          <div className="schedule-day-group" key={group.date} data-day={group.date} data-today={group.date === todayDate || undefined}>
+            <h2 className={`schedule-day-heading${group.date < todayDate ? ' past' : ''}`}>{heading.name}<span>{heading.date}</span></h2>
+            <div className="schedule-job-stack">
+              {!group.jobs.length && !group.blocks.length ? <p className="schedule-no-visits">{group.date === todayDate ? 'No jobs scheduled today' : 'No jobs this day'}</p> : null}
+              {scheduleTimelineRows(group).map(row => {
+                if ('block' in row) {
+                  const { block } = row
                   return (
-                    <article className={`schedule-card${job.bookingSource === 'website' ? ' website-order' : ''}`} key={`job:${job.id}`}>
-                      <span className={`schedule-card-bar ${job.status}`} />
-                      <button
-                        className="schedule-card-menu"
-                        type="button"
-                        aria-label={`Open ORDER# ${orderNumbers.get(job.id) || formatOrderNumber(1)} menu`}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          setOpenMenuJobId((current) => (current === job.id ? null : job.id))
-                        }}
-                      >
-                        <MoreHorizontal size={16} strokeWidth={2.4} />
-                      </button>
-                      {openMenuJobId === job.id ? (
-                        <div className="schedule-card-popover">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenMenuJobId(null)
-                              onDoneJob(job.id)
-                            }}
-                          >
-                            Done
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenMenuJobId(null)
-                              onCancelJob(job.id)
-                            }}
-                          >
-                            Canceled
-                          </button>
-                          <button
-                            className="danger"
-                            type="button"
-                            onClick={() => {
-                              setOpenMenuJobId(null)
-                              onDeleteJob(job.id)
-                            }}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      ) : null}
-                      <button className="schedule-card-open" type="button" onClick={() => onOpenJob(job.id)}>
-                        <span className="schedule-card-body">
-                        <span className="schedule-card-meta">
-                          <span className="order-label">ORDER# {orderNumbers.get(job.id) || formatOrderNumber(1)}</span>
-                          {job.status !== 'new' ? <><span className="schedule-card-separator" /><span>{statusLabels[job.status]}</span></> : null}
-                        </span>
-                        <span className="booking-source-badge">{jobSourceLabel(job)}</span>
-                        <strong>
-                          {formatBookingWindow(job.window)}
-                          <span> ({job.appliance})</span>
-                        </strong>
-                        <span className="schedule-card-customer">{job.customer}</span>
-                        <span className="schedule-card-address">
-                          <MapPin size={18} />
-                          {job.address}
-                        </span>
-                        <span className="schedule-card-footer">
-                          {job.status !== 'new' ? <span className={`schedule-status-badge ${job.status}`}>{statusLabels[job.status]}</span> : null}
-                          <span className="schedule-technician"><span>Technician:</span><span>{scheduleTechnicianLabel(job)}</span></span>
-                        </span>
-                        </span>
-                        <span className="schedule-avatar">{technicianInitials(job)}</span>
-                      </button>
-                    </article>
+                    <button type="button" className="schedule-time-off" key={`time-off:${block.id}`} onClick={onOpenTimeOff}>
+                      <CalendarOff size={22} aria-hidden="true" />
+                      <span><strong>Time off</strong><small>{block.all_day ? 'All day' : formatBookingWindow(block.service_window || '')}{block.reason && block.reason !== 'Time off' ? `. ${block.reason}` : ''}</small></span>
+                    </button>
                   )
-                })}
-              </div>
+                }
+                const { job } = row
+                const next = job.id === nextJob?.id
+                const orderNumber = orderNumbers.get(job.id) || formatOrderNumber(1)
+                const windows = parseServiceWindows(job.window)
+                const [start, end] = (windows[0] || formatBookingWindow(job.window)).split(' - ').map(time => time.replace(':00', ''))
+                return (
+                  <article className={`schedule-card${next ? ' next' : ''}${job.id === selectedId ? ' selected' : ''}${job.bookingSource === 'website' ? ' website-order' : ''}`} key={`job:${job.id}`}>
+                    <button className="schedule-card-open" type="button" aria-current={job.id === selectedId || undefined} onClick={() => onOpenJob(job.id)}>
+                      <span className="schedule-card-time">{next ? <>{start}{end ? ` to ${end}` : ''}<small>{job.status === 'in_progress' ? 'you are here now' : 'next visit'}</small></> : <>{start}{end ? <small>to {end}</small> : null}</>}</span>
+                      <span className="schedule-card-body">
+                        <strong>{job.appliance || 'Appliance repair'}</strong>
+                        {next && job.issue ? <span className="schedule-card-issue">{job.issue}</span> : null}
+                        <span className="schedule-card-customer">{job.customer}</span>
+                        <span className="schedule-card-address">{next ? job.address : shortAddress(job.address)}</span>
+                        <span className="schedule-card-tags">
+                          {next || job.status !== 'scheduled' ? <span className={`ui-tag ${job.status}`}>{statusLabels[job.status]}</span> : null}
+                          <span className="ui-tag booking-source-badge">{jobSourceLabel(job)}</span>
+                          {windows.length > 1 ? <span className="ui-tag">{windows.length} windows</span> : null}
+                          <span className="ui-tag schedule-technician"><UserRound size={13} aria-label="Technician" />{scheduleTechnicianLabel(job)}</span>
+                          <span className="order-label">#{orderNumber}</span>
+                        </span>
+                      </span>
+                    </button>
+                    <button className="schedule-card-menu ui-icon" type="button" aria-label={`Open ORDER# ${orderNumber} menu`} onClick={() => setMenuJob(job)}>
+                      <MoreHorizontal size={22} />
+                    </button>
+                    {next ? <div className="schedule-card-actions">
+                      <a href={mapsDirectionsUrl(job.address)} target="_blank" rel="noreferrer"><Navigation size={19} />Navigate</a>
+                      <a href={`tel:${job.phone}`}><Phone size={19} />Call</a>
+                      <a href={`sms:${job.phone}`}><MessageSquare size={19} />Text</a>
+                    </div> : null}
+                  </article>
+                )
+              })}
             </div>
           </div>
         )
       })}
+      {menuJob ? <Sheet title={menuJob.appliance || 'Order'} note={`Order ${orderNumbers.get(menuJob.id) || ''}, ${menuJob.customer}`} onClose={() => setMenuJob(null)}>
+        <div className="ui-menu">
+          <button type="button" onClick={() => { setMenuJob(null); onDoneJob(menuJob.id) }}><Check size={21} />Done</button>
+          <button type="button" onClick={() => { setMenuJob(null); onCancelJob(menuJob.id) }}><X size={21} />Canceled</button>
+          <button className="danger" type="button" onClick={() => { setMenuJob(null); onDeleteJob(menuJob.id) }}><Trash2 size={21} />Delete</button>
+        </div>
+      </Sheet> : null}
     </section>
   )
 }
 
+function nextVisit(groups: ScheduleGroup[], today: string) {
+  const upcoming = groups.filter(group => group.date >= today).flatMap(group => group.jobs)
+  return upcoming.find(job => job.status === 'in_progress') || upcoming[0] || null
+}
+
+function shortAddress(address: string) {
+  const parts = address.split(',').map(part => part.trim()).filter(Boolean)
+  return parts.slice(0, 2).join(', ')
+}
+
+const paymentReminderLabels = { refund: 'Refunded, check', missing: 'Check payment', partial: 'Partly paid' }
 function JobPaymentReminder({job}:{job:Job}) {
  const reminder=paymentReview(job.status,job.invoice,job.detailsLoaded?String(Math.round(jobPaymentsTotal(job.payments.filter(p=>!p.voidedAt))*100)):job.recordedPaymentCents,job.detailsLoaded?job.payments.some(p=>p.status==='refunded'):job.hasRefundedPayment);
- return reminder?<span className={`job-payment-reminder ${reminder.kind}`} title={reminder.detail}>{reminder.label}</span>:null;
+ if (reminder) return <span className={`ui-tag owe job-payment-reminder ${reminder.kind}`} title={reminder.detail}>{paymentReminderLabels[reminder.kind as keyof typeof paymentReminderLabels]}</span>;
+ return job.status === 'complete' && job.paid && job.invoice > 0 ? <span className="ui-tag complete">Paid</span> : null;
 }
 
 function JobHistoryList({
@@ -6421,9 +6210,11 @@ function JobHistoryList({
   totalJobs,
   filteredJobs,
   orderNumbers,
+  selectedId,
   onOpenJob,
 }: {
   jobs: Job[]
+  selectedId?: string
   statusFilter: JobHistoryFilter
   onChangeStatusFilter: (status: JobHistoryFilter) => void
   loading: boolean
@@ -6435,12 +6226,12 @@ function JobHistoryList({
 }) {
   const visibleJobs = statusFilter === 'all' ? jobs : jobs.filter((job) => job.status === statusFilter)
   const filters = (
-    <div className="job-history-status-filters" role="group" aria-label="Filter jobs by status">
+    <div className="job-history-status-filters ui-chips" role="group" aria-label="Filter jobs by status">
+      <button type="button" aria-pressed={statusFilter === 'all'} onClick={() => onChangeStatusFilter('all')}>All</button>
       {jobHistoryFilters.map(({ status, label }) => (
         <button
           key={status}
           type="button"
-          className={`schedule-status-badge ${status}`}
           aria-pressed={statusFilter === status}
           onClick={() => onChangeStatusFilter(statusFilter === status ? 'all' : status)}
         >
@@ -6478,90 +6269,42 @@ function JobHistoryList({
   return (
     <>
       {filters}
-      <section className="schedule-timeline job-history-list" aria-label="Job history">
-        <div className="schedule-job-stack">
-          {visibleJobs.map((job) => (
-            <article data-history-job-id={job.id} className={`schedule-card history-card${job.bookingSource === 'website' ? ' website-order' : ''}`} key={job.id}>
-              <span className={`schedule-card-bar ${job.status}`} />
-              <button className="schedule-card-open" type="button" onClick={() => onOpenJob(job.id)}>
-                <span className="schedule-card-body">
-                  <span className="schedule-card-meta">
-                    <span className="order-label">ORDER# {orderNumbers.get(job.id) || formatOrderNumber(1)}</span>
-                    <span className="schedule-card-separator" />
-                    <span>{formatDisplayDate(job.date)}</span>
-                    <span className="schedule-card-separator" />
-                    <span>{statusLabels[job.status]}</span>
-                  </span>
-                  <span className="booking-source-badge">{jobSourceLabel(job)}</span>
-                  <strong>
-                    {formatBookingWindow(job.window)}
-                    <span> ({job.appliance})</span>
-                  </strong>
-                  <span className="schedule-card-customer">{job.customer}</span>
-                  <span className="schedule-card-address">
-                    <MapPin size={18} />
-                    {job.address}
-                  </span>
-                  <span className="schedule-card-footer">
-                    <span className={`schedule-status-badge ${job.status}`}>{statusLabels[job.status]}</span>
-                    <JobPaymentReminder job={job}/>
-                    <span className="schedule-technician"><span>Technician:</span><span>{scheduleTechnicianLabel(job)}</span></span>
-                  </span>
-                </span>
-                <span className="schedule-avatar">{technicianInitials(job)}</span>
-              </button>
-            </article>
-          ))}
-        </div>
+      <section className="job-history-list ui-items" aria-label="Job history">
+        {visibleJobs.map((job) => (
+          <article data-history-job-id={job.id} className={`history-card${job.id === selectedId ? ' selected' : ''}`} key={job.id}>
+            <button className="schedule-card-open" type="button" onClick={() => onOpenJob(job.id)}>
+              <span>
+                <strong>{job.appliance || 'Appliance repair'}</strong>
+                <small>{job.customer}, {shortAddress(job.address)}</small>
+                <small>#{orderNumbers.get(job.id) || formatOrderNumber(1)}, {formatDisplayDate(job.date)}, {jobSourceLabel(job)}, {scheduleTechnicianLabel(job)}</small>
+              </span>
+              <span className="history-card-state">
+                <b>{job.invoice > 0 ? formatMoney(job.invoice) : ''}</b>
+                {job.status === 'canceled' ? <span className="ui-tag">{statusLabels[job.status]}</span> : null}
+                <JobPaymentReminder job={job}/>
+              </span>
+            </button>
+          </article>
+        ))}
       </section>
     </>
   )
 }
 
-function FinanceDisclosure({
-  className = '',
-  title,
-  open,
-  action,
-  onToggle,
-  children,
-}: {
-  title: string
-  className?: string
-  open: boolean
-  action?: ReactNode
-  onToggle: () => void
-  children: ReactNode
-}) {
-  return (
-    <section className={`finance-disclosure ${className}`}>
-      <div className="finance-disclosure-top">
-        <button type="button" onClick={onToggle} aria-expanded={open}>
-          <ChevronDown size={18} />
-          <span>{title}</span>
-        </button>
-        {action}
-      </div>
-      {open ? <div className="finance-disclosure-body">{children}</div> : null}
-    </section>
-  )
-}
-
-function InvoicePreview({ job, orderNumber, onClose }: { job: Job; orderNumber: string; onClose: () => void }) {
+function InvoicePreview({ job, orderNumber, onClose, onCreate, onSend }: { job: Job; orderNumber: string; onClose: () => void; onCreate: () => void; onSend: () => void }) {
   const items = job.financeItems.length ? job.financeItems : defaultFinanceItems(job.invoice)
   const total = jobTotal(job)
   const paid = jobPaymentsTotal(job.payments)
   const balance = jobBalance(job)
 
-  return (
+  return createPortal(
     <div className="invoice-preview-backdrop" data-disable-swipe-back>
       <section className="invoice-preview" aria-label="Invoice preview">
         <div className="invoice-preview-top">
-          <button className="back-button" type="button" onClick={onClose}>
-            <ArrowLeft size={18} />
-            Close
+          <h2><small>Order {orderNumber}</small>Invoice</h2>
+          <button className="ui-icon" type="button" aria-label="Close" onClick={onClose}>
+            <X size={22} />
           </button>
-          <strong>INVOICE</strong>
         </div>
 
         <div className="invoice-sheet">
@@ -6683,8 +6426,13 @@ function InvoicePreview({ job, orderNumber, onClose }: { job: Job; orderNumber: 
 
           <p className="invoice-thanks">Thank you for your business!</p>
         </div>
+        <div className="invoice-actions">
+          <button className="ui-btn" type="button" onClick={onCreate}>{job.invoice > 0 ? 'Update invoice' : 'Create invoice'}</button>
+          <button className="ui-btn go" type="button" onClick={onSend}><Send size={20} />Email to client</button>
+        </div>
       </section>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -6795,7 +6543,6 @@ function isSwipeBackDisabledTarget(target: EventTarget | null) {
         '[contenteditable="true"]',
         'iframe',
         '.job-tabs',
-        '.workiz-tabs',
         '.attachment-preview-backdrop',
         '.invoice-preview-backdrop',
         '.modal-backdrop',
@@ -6855,9 +6602,9 @@ function jobHistorySortTime(job: Job) {
   return Number.isNaN(createdAt) ? 0 : createdAt
 }
 
-function ensureTodayScheduleGroup(groups: ScheduleGroup[], today: string): ScheduleGroup[] {
-  if (groups.some(group => group.date === today)) return groups
-  return [...groups, { date: today, jobs: [] }].sort((a, b) => a.date.localeCompare(b.date))
+function ensureScheduleGroup(groups: ScheduleGroup[], date: string): ScheduleGroup[] {
+  if (groups.some(group => group.date === date)) return groups
+  return [...groups, { date, jobs: [] }].sort((a, b) => a.date.localeCompare(b.date))
 }
 
 function groupJobsByScheduleDate(jobs: Job[]): ScheduleGroup[] {
@@ -6886,11 +6633,6 @@ function scheduleWindowSortValue(value: unknown) {
   return toTwentyFourHour(Number(match[1]), match[3]) * 60 + Number(match[2])
 }
 
-function scheduleDate(value: string) {
-  const normalizedDate = normalizeBookingDateValue(value)
-  return bookingDateToBusinessDate(normalizedDate)
-}
-
 function bookingDateToBusinessDate(value: string) {
   const normalizedDate = normalizeBookingDateValue(value)
   const match = normalizedDate.match(/^(\d{4})-(\d{2})-(\d{2})$/)
@@ -6899,43 +6641,10 @@ function bookingDateToBusinessDate(value: string) {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-function formatScheduleMonth(value: string) {
-  const date = scheduleDate(value)
-  if (!date) return 'SCHEDULED'
-  return new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date).toUpperCase()
-}
-
-function formatScheduleWeekday(value: string) {
-  const date = scheduleDate(value)
-  if (!date) return 'Date'
-  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' }).format(date)
-}
-
-function formatScheduleDay(value: string) {
-  const date = scheduleDate(value)
-  if (!date) return '--'
-  return new Intl.DateTimeFormat('en-US', { day: 'numeric', timeZone: 'UTC' }).format(date)
-}
-
 function scheduleTechnicianLabel(job: Job) {
   if (job.technicianName) return job.technicianName
   if (job.technicianEmail) return job.technicianEmail
   return 'unassigned'
-}
-
-function technicianInitials(job: Job) {
-  const source = job.technicianName || job.technicianEmail || 'Alex Appliance'
-  const nameParts = source
-    .replace(/@.*/, '')
-    .split(/[\s._-]+/)
-    .map((part) => part.trim())
-    .filter(Boolean)
-
-  if (nameParts.length >= 2) {
-    return `${nameParts[0][0]}${nameParts[1][0]}`.toUpperCase()
-  }
-
-  return (nameParts[0] || 'AA').slice(0, 2).toUpperCase().padEnd(2, 'A')
 }
 
 function createOrderNumbers(jobs: Job[]) {
@@ -8032,6 +7741,21 @@ async function deleteJob(id: string, authToken?: string, orderNumber?: string) {
   await supabase.from('jobs').delete().eq('id', id)
 }
 
+// One tap for the usual arrival windows; the clock below covers any other time.
+function VisitWindows({ value, onChange, disabled = false }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
+  const selected = parseServiceWindows(value)
+  return <div className="visit-windows">
+    <div className="ui-chips" role="group" aria-label="Usual arrival times">{bookingWindows.map(window => {
+      const on = selected.includes(window)
+      return <button key={window} type="button" disabled={disabled || (!on && selected.length >= 8)} aria-pressed={on} onClick={() => {
+        const next = on ? selected.filter(item => item !== window) : [...selected, window]
+        onChange(parseServiceWindows(next.join('; ')).join('; '))
+      }}>{window.replaceAll(':00', '').replace(/^(\d+) ([AP]M) - (\d+) \2$/, '$1 - $3 $2')}</button>
+    })}</div>
+    <ServiceTimePicker value={value} onChange={onChange} disabled={disabled} />
+  </div>
+}
+
 function CustomerSearch({ jobs, value, onChange, onSelect, field = 'customer', wrapInput = input => input }: {
   jobs: Job[]
   value: string
@@ -8113,44 +7837,38 @@ function ClientsPage({
     const key = customerIdentity(job)
     if (!customerCards.has(key)) customerCards.set(key, job)
   }
+  const orderCounts = new Map<string, number>()
+  for (const job of jobs) orderCounts.set(customerIdentity(job), (orderCounts.get(customerIdentity(job)) || 0) + 1)
   return (
     <section className="clients-page">
-      <div className="panel-heading">
-        <div>
-          <h3>Clients</h3>
-          <span>{new Set([...customerCards.keys(), ...visibleDrafts.map(customerIdentity)]).size} clients</span>
-        </div>
-        <div className="client-search-actions">
-        <button className="primary-action" type="button" onClick={onAddClient}>
-          <UserPlus size={18} />
-          New client
-        </button>
-        <PartsVoice mode="name" label="Dictate client name" disabled={false} language={clientVoiceLanguage} onLanguageChange={setClientVoiceLanguage} onResult={text => setSearch(text.replace(/[.,!?]+$/, '').trim())} />
-        </div>
+      <div className="page-title">
+        <h1><small>{new Set([...customerCards.keys(), ...visibleDrafts.map(customerIdentity)]).size} clients</small>Clients</h1>
+        <button className="ui-btn small" type="button" onClick={onAddClient}><UserPlus size={19} />New client</button>
       </div>
-
-      <label className="client-search">Search clients
-        <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, phone, email or address" />
-      </label>
-      {!visibleClients.length && !visibleDrafts.length ? <p>No matching clients</p> : null}
-      <div className="client-list">
-        {visibleDrafts.map(draft => <button className="client-card client-draft-card" key={draft.id} type="button" onClick={() => onResumeDraft(draft)}>
-          <span className="client-profile-label">Draft job - not scheduled</span>
-          <strong>{draft.customer}</strong>
-          <span>{draft.phone}</span>
-          {draft.email ? <span>{draft.email}</span> : null}
-          <small>{draft.address}</small>
-          <span>{draft.appliance} - {draft.date} {draft.window}</span>
-        </button>)}
-        {[...customerCards.values()].map(client => (
-          <button className="client-card client-profile-card" key={`client-${client.id}`} type="button" onClick={() => onEditClient(client.id)}>
-            <span className="client-profile-label">Client details</span>
-            <strong>{client.customer}</strong>
-            <span>{client.phone}</span>
-            {client.email ? <span>{client.email}</span> : null}
-            <small>{client.address}</small>
+      <div className="client-search-row">
+        <label className="ui-find"><Search size={20} />
+          <input type="search" aria-label="Search clients" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, phone, email or address" />
+        </label>
+        <PartsVoice mode="name" label="Dictate client name" disabled={false} language={clientVoiceLanguage} onLanguageChange={setClientVoiceLanguage} onResult={text => setSearch(text.replace(/[.,!?]+$/, '').trim())} />
+      </div>
+      {!visibleClients.length && !visibleDrafts.length ? <p className="ui-none">No matching clients</p> : null}
+      {visibleDrafts.length ? <>
+        <h2>Not scheduled yet</h2>
+        <div className="ui-items">{visibleDrafts.map(draft => <button className="ui-item client-draft-card" key={draft.id} type="button" onClick={() => onResumeDraft(draft)}>
+          <span><strong>{draft.customer}</strong><small>{draft.phone}</small><small>{draft.appliance}, {draft.date} {draft.window}</small><small>{draft.address}</small></span>
+          <span className="ui-tag warn">Draft</span>
+        </button>)}</div>
+        <h2>Clients</h2>
+      </> : null}
+      <div className="client-list ui-items">
+        {[...customerCards.entries()].map(([identity, client]) => {
+          const orders = orderCounts.get(identity) || 1
+          return <button className="ui-item client-profile-card" key={`client-${client.id}`} type="button" onClick={() => onEditClient(client.id)}>
+            <span className="ui-avatar" aria-hidden="true">{client.customer.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>
+            <span><strong>{client.customer}</strong><small>{client.phone}{client.email ? `, ${client.email}` : ''}</small><small>{client.address}</small><small>{orders} {orders === 1 ? 'order' : 'orders'}</small></span>
+            <ChevronRight size={20} />
           </button>
-        ))}
+        })}
       </div>
     </section>
   )
@@ -8163,6 +7881,7 @@ function ClientEditPage({
   onFieldChange,
   onOpenJob,
   onSave,
+  onNewJob,
 }: {
   jobs: Job[]
   orderNumbers: Map<string, string>
@@ -8170,8 +7889,8 @@ function ClientEditPage({
   onFieldChange: (id: string, field: 'customer' | 'phone' | 'email' | 'address', value: string) => void
   onOpenJob: (id: string) => void
   onSave: (id: string) => void
+  onNewJob: (client: Job) => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const identity = useRef(client ? customerIdentity(client) : '')
   const relatedJobs = jobs.filter(job => job.id === client?.id || customerIdentity(job) === identity.current)
     .sort((a, b) => b.date.localeCompare(a.date) || orderSortValue(b).localeCompare(orderSortValue(a)))
@@ -8179,12 +7898,23 @@ function ClientEditPage({
 
   return (
     <section className="client-edit-page">
-      <div className="client-edit-panel">
-        <div className="panel-heading">
-          <h3>Edit client</h3>
-          <span>{client.id}</span>
-        </div>
+      <h1>{client.customer || 'Client'}</h1>
+      <p className="client-address">{client.address}</p>
+      <div className="job-quick" role="group" aria-label="Client actions">
+        <a href={mapsDirectionsUrl(client.address)} target="_blank" rel="noreferrer"><Navigation size={22} />Navigate</a>
+        <a href={`tel:${client.phone}`}><Phone size={22} />Call</a>
+        <a href={`sms:${client.phone}`}><MessageSquare size={22} />Text</a>
+        <button type="button" onClick={() => onNewJob(client)}><Plus size={22} />New job</button>
+      </div>
 
+      <h2>Orders</h2>
+      <div className="ui-items client-jobs-list">{relatedJobs.map(job => <button type="button" className="ui-item client-order-card" key={job.id} onClick={() => onOpenJob(job.id)}>
+        <span><strong>{job.appliance || 'Appliance repair'}</strong><small>#{orderNumbers.get(job.id) || job.id}, {formatDisplayDate(job.date)}</small></span>
+        <span className={`ui-tag ${job.status}`}>{statusLabels[job.status]}</span>
+      </button>)}</div>
+
+      <h2>Contact details</h2>
+      <div className="client-edit-panel">
         <label>
           Name
           <input
@@ -8192,22 +7922,25 @@ function ClientEditPage({
             onChange={(event) => onFieldChange(client.id, 'customer', event.target.value)}
           />
         </label>
-        <label>
-          Phone
-          <input
-            value={client.phone}
-            onChange={(event) => onFieldChange(client.id, 'phone', event.target.value)}
-          />
-        </label>
-        <label>
-          Email
-          <input
-            autoComplete="email"
-            type="email"
-            value={client.email}
-            onChange={(event) => onFieldChange(client.id, 'email', event.target.value)}
-          />
-        </label>
+        <div className="ui-two">
+          <label>
+            Phone
+            <input
+              type="tel"
+              value={client.phone}
+              onChange={(event) => onFieldChange(client.id, 'phone', event.target.value)}
+            />
+          </label>
+          <label>
+            Email
+            <input
+              autoComplete="email"
+              type="email"
+              value={client.email}
+              onChange={(event) => onFieldChange(client.id, 'email', event.target.value)}
+            />
+          </label>
+        </div>
         <label>
           Address
           <input
@@ -8215,26 +7948,8 @@ function ClientEditPage({
             onChange={(event) => onFieldChange(client.id, 'address', event.target.value)}
           />
         </label>
-
-        <div className="client-actions">
-          <button className="back-button client-open-jobs" type="button" onClick={() => dialog.current?.showModal()}>
-            Open job
-          </button>
-          <button className="primary-action" type="button" onClick={() => onSave(client.id)}>
-            Save
-          </button>
-        </div>
+        <button className="ui-btn dark" type="button" onClick={() => onSave(client.id)}><Check size={20} />Save</button>
       </div>
-      {createPortal(<dialog ref={dialog} className="client-jobs-dialog" aria-label="Client jobs" data-disable-swipe-back>
-        <div className="panel-heading"><div><h3>{client.customer}</h3><span>{relatedJobs.length} jobs</span></div>
-          <button type="button" className="client-jobs-close" aria-label="Close client jobs" data-client-jobs-close onClick={() => dialog.current?.close()}><X size={22} /></button>
-        </div>
-        <div className="client-jobs-list">{relatedJobs.map(job => <button type="button" className="client-card client-order-card" key={job.id} onClick={() => { dialog.current?.close(); onOpenJob(job.id) }}>
-          <span className="client-order-heading"><strong>ORDER #{orderNumbers.get(job.id) || job.id}</strong>
-            <time dateTime={normalizeBookingDateValue(job.date) || undefined}>{normalizeBookingDateValue(job.date).replace(/^(\d{4})-(\d{2})-(\d{2})$/, (_date, year: string, month: string, day: string) => `${month}/${day}/${year.slice(-2)}`)}</time>
-          </span><span>{job.appliance}</span>
-        </button>)}</div>
-      </dialog>, document.body)}
     </section>
   )
 }
