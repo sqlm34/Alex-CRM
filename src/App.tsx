@@ -20,6 +20,7 @@ import {
   ArrowLeft,
   ChartNoAxesCombined,
   Bot,
+  Headphones,
   CalendarDays,
   CalendarPlus,
   CheckCircle2,
@@ -118,7 +119,8 @@ import {
   verifySmsCode,
   voidOfflinePayment,
 } from './api'
-import type { ApprovedUser, AuthLoginResponse, AuthSession, AvailabilityBlock, JobAttachmentMetadata, OfflinePaymentInput, OfflinePaymentMethod, PendingApprovalResponse, PriceBookItemInput, TwoFactorChallenge } from './api'
+import type { ApprovedUser, AttachmentVariant, AuthLoginResponse, AuthSession, AvailabilityBlock, JobAttachmentMetadata, OfflinePaymentInput, OfflinePaymentMethod, PendingApprovalResponse, PriceBookItemInput, TwoFactorChallenge } from './api'
+import { JobCallRecording } from './jobCallRecording'
 import { notifyNewOrder, onPushSync, prepareOrderNotifications, unlockWebChime } from './notifications'
 import { isSupabaseConfigured, supabase } from './supabase'
 import type { JobListRow, JobRow, PriceBookItemRow } from './supabase'
@@ -3967,6 +3969,8 @@ function JobDetails({
   isNativeApp: boolean
 }) {
   const [tab, setTab] = useState<'details' | 'finance' | 'timeline'>('details')
+  const [callRecordingOpen, setCallRecordingOpen] = useState(false)
+  const hasAiCall = isOwner && Boolean(authToken) && (activeJob.bookingSourceDetail === 'phone_assistant' || activeJob.bookingSourceDetail === 'voice_assistant')
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false)
   const [tapDialogOpen, setTapDialogOpen] = useState(false)
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false)
@@ -3974,6 +3978,11 @@ function JobDetails({
   const [attachmentPreview, setAttachmentPreview] = useState<ModelPhotoAttachment | null>(null)
   const [remotePreview, setRemotePreview] = useState<{ items: GalleryAttachment[]; index: number } | null>(null)
   const [attachmentsOpen, setAttachmentsOpen] = useState(false)
+  const [attachmentsVisited, setAttachmentsVisited] = useState(false)
+  const openAttachments = () => {
+    setAttachmentsVisited(true)
+    setAttachmentsOpen(true)
+  }
   const [partsOpen, setPartsOpen] = useState(false)
   const [attachmentMenu, setAttachmentMenu] = useState<GalleryAttachment | null>(null)
   const [attachmentAction, setAttachmentAction] = useState<'add' | 'rename' | 'delete' | null>(null)
@@ -3985,7 +3994,6 @@ function JobDetails({
   const [recentAttachmentFiles, setRecentAttachmentFiles] = useState<Record<string, File>>({})
   const [editDraft, setEditDraft] = useState<JobEditableDraft>(() => jobEditableDraft(activeJob))
   const [editSaving, setEditSaving] = useState(false)
-  const [jobVoiceLanguage, setJobVoiceLanguage] = useState('en-US')
   const [editError, setEditError] = useState('')
   const [scheduleSaving, setScheduleSaving] = useState(false)
   const [paymentAmount, setPaymentAmount] = useState('')
@@ -4194,6 +4202,10 @@ function JobDetails({
 
   useEffect(() => {
     onRegisterOverlayBack(() => {
+      if (callRecordingOpen) {
+        setCallRecordingOpen(false)
+        return true
+      }
       if (remotePreview) {
         setRemotePreview(null)
         return true
@@ -4438,6 +4450,7 @@ function JobDetails({
       await uploadAttachmentFile(session.upload.url, file, {
         headers: session.upload.headers,
         signal: controller.signal,
+        retryTransientOnce: true,
         onProgress: (progress) => {
           setUploadItemsIfMounted((current) => current.map((item) => (
             item.id === uploadId ? updateUploadProgress(item, 'uploading', progress) : item
@@ -4706,6 +4719,10 @@ function JobDetails({
         </div>
       ) : null}
 
+      {callRecordingOpen && hasAiCall && authToken ? (
+        <JobCallRecording jobId={activeJob.id} token={authToken} onClose={() => setCallRecordingOpen(false)} />
+      ) : null}
+
       {tab === 'details' ? (
         <form className="workiz-details" onSubmit={submitJobEdit}>
           <a className="workiz-map" href={mapsDirectionsUrl(activeJob.address)} target="_blank" rel="noreferrer" aria-label="Open navigation" data-disable-swipe-back>
@@ -4713,10 +4730,17 @@ function JobDetails({
           </a>
 
           <div className="workiz-quick-actions" aria-label="Job actions">
-            <button type="button" onClick={() => onStatusChange(activeJob.id, 'in_progress')}>
-              <span><PlayCircle size={26} /></span>
-              Start
-            </button>
+            {hasAiCall ? (
+              <button type="button" onClick={() => setCallRecordingOpen(true)} aria-label="Listen to AI receptionist call">
+                <span><Headphones size={26} /></span>
+                Listen
+              </button>
+            ) : (
+              <button type="button" onClick={() => onStatusChange(activeJob.id, 'in_progress')}>
+                <span><PlayCircle size={26} /></span>
+                Start
+              </button>
+            )}
             <a href={mapsDirectionsUrl(activeJob.address)} target="_blank" rel="noreferrer">
               <span><Truck size={26} /></span>
               Navigate
@@ -4729,7 +4753,7 @@ function JobDetails({
               <span><Bot size={26} /></span>
               Parts
             </button>
-            <button type="button" onClick={() => setAttachmentsOpen(true)} disabled={!detailsReady}>
+            <button type="button" onClick={openAttachments} disabled={!detailsReady}>
               <span><Paperclip size={26} /></span>
               Attach
             </button>
@@ -4861,7 +4885,7 @@ function JobDetails({
                 rows={4}
                 disabled={!detailsReady || editSaving}
               />
-              <PartsVoice key={`${activeJob.id}:${editSaving}:${detailsReady}`} mode="text" disabled={!detailsReady || editSaving} language={jobVoiceLanguage} onLanguageChange={setJobVoiceLanguage} onResult={text => {
+              <PartsVoice key={`${activeJob.id}:${editSaving}:${detailsReady}`} mode="text" disabled={!detailsReady || editSaving} language="ru-RU" onResult={text => {
                 if (text) setEditDraft(current => ({ ...current, jobText: current.jobText ? `${current.jobText.trimEnd()}\n${text}` : text }))
               }} />
             </div>
@@ -4908,7 +4932,7 @@ function JobDetails({
             <button
               className={`workiz-field-row attachment-count-row ${attachmentCount ? '' : 'muted'}`}
               type="button"
-              onClick={() => setAttachmentsOpen(true)}
+              onClick={openAttachments}
               disabled={!detailsReady}
             >
               <Paperclip size={25} />
@@ -5121,8 +5145,10 @@ function JobDetails({
         <InvoicePreview job={activeJob} orderNumber={orderNumber} onClose={() => setInvoicePreviewOpen(false)} />
       ) : null}
 
-      {attachmentsOpen ? (
+      {attachmentsVisited ? (
         <AttachmentsScreen
+          key={authToken ?? 'local'}
+          open={attachmentsOpen}
           attachments={combinedAttachments}
           uploads={uploadItems}
           recentFiles={recentAttachmentFiles}
@@ -5400,6 +5426,7 @@ function JobDetails({
 }
 
 function AttachmentsScreen({
+  open,
   attachments,
   uploads,
   recentFiles,
@@ -5418,6 +5445,7 @@ function AttachmentsScreen({
   onOpenMenu,
   onRetryList,
 }: {
+  open: boolean
   attachments: GalleryAttachment[]
   uploads: GalleryUploadItem[]
   recentFiles: Record<string, File>
@@ -5437,7 +5465,7 @@ function AttachmentsScreen({
   onRetryList: () => void
 }) {
   return createPortal(
-    <section className="attachments-screen" aria-label="Attachments" data-disable-swipe-back>
+    <section className="attachments-screen" aria-label="Attachments" data-disable-swipe-back hidden={!open} style={open ? undefined : { display: 'none' }}>
       <header className="attachments-screen-header">
         <button className="workiz-icon-button" type="button" onClick={onBack} aria-label="Back to job">
           <ChevronLeft size={30} />
@@ -5476,10 +5504,10 @@ function AttachmentsScreen({
         ) : null}
         {attachments.length ? (
           <div className="attachment-gallery-list">
-            {attachments.map((attachment) => (
+            {attachments.map((attachment, index) => (
               <article className="attachment-gallery-row" key={`${attachment.source}:${attachment.id}`}>
                 <button type="button" className="attachment-gallery-main" onClick={() => onOpen(attachment)}>
-                  <LazyAttachmentThumb attachment={attachment} activeJobId={activeJobId} token={token} localFile={recentFiles[attachment.id]} />
+                  <LazyAttachmentThumb attachment={attachment} activeJobId={activeJobId} token={token} localFile={recentFiles[attachment.id]} priority={open && index < 2} />
                   <span>
                     <strong>{attachment.displayName}</strong>
                     <small>{attachmentDateLabel(attachment.createdAt)} · {formatFileSize(attachment.sizeBytes)}</small>
@@ -5519,12 +5547,16 @@ function LocalAttachmentThumbnail({ file }: { file?: File }) {
   return preview && preview.file === file ? <img src={preview.url} alt="" onError={() => setPreview(undefined)} /> : null
 }
 
-function LazyAttachmentThumb({ attachment, activeJobId, token, localFile }: { attachment: GalleryAttachment; activeJobId: string; token?: string; localFile?: File }) {
+function LazyAttachmentThumb({ attachment, activeJobId, token, localFile, priority }: { attachment: GalleryAttachment; activeJobId: string; token?: string; localFile?: File; priority?: boolean }) {
   const { id, source, kind, filename, status, mimeType } = attachment
   const remoteAttachment = useMemo(() => ({ id, source, kind, filename, status, mimeType }), [id, source, kind, filename, status, mimeType])
   const ref = useRef<HTMLDivElement | null>(null)
   const [visible, setVisible] = useState(attachment.source === 'legacy')
   const [remoteThumbUrl, setRemoteThumbUrl] = useState('')
+
+  useEffect(() => {
+    if (priority) setVisible(true)
+  }, [priority])
 
   useEffect(() => {
     if (visible || attachment.source === 'legacy') return
@@ -5550,7 +5582,7 @@ function LazyAttachmentThumb({ attachment, activeJobId, token, localFile }: { at
     void (async () => {
       try {
         if (!shouldFetchSignedUrl(remoteAttachment, Date.now()) || controller.signal.aborted) return
-        const { blob } = await attachmentThumbnailQueue(() => fetchAttachmentBlobWithSignedUrl(activeJobId, remoteAttachment, token, controller.signal))
+        const { blob } = await attachmentThumbnailQueue(() => fetchAttachmentBlobWithSignedUrl(activeJobId, remoteAttachment, token, controller.signal, 'thumb'))
         const image = await compatibleImageBlob(blob, filename)
         if (controller.signal.aborted) return
         objectUrl = URL.createObjectURL(image)
@@ -5907,6 +5939,8 @@ function RemoteAttachmentPreview({
   const [rotation, setRotation] = useState(0)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [mediaUrl, setMediaUrl] = useState('')
+  const [fullResolution, setFullResolution] = useState(false)
+  const [servedScreen, setServedScreen] = useState(false)
   const [previewState, setPreviewState] = useState<AttachmentPreviewState>(() => (attachment && token ? 'loading' : 'error'))
   const [contentType, setContentType] = useState(attachment?.mimeType || '')
   const stageRef = useRef<HTMLDivElement | null>(null)
@@ -5926,9 +5960,10 @@ function RemoteAttachmentPreview({
       try {
         const cacheProbe = shouldFetchSignedUrl(attachment, Date.now())
         if (!cacheProbe) throw new Error('Attachment is not ready')
-        const { blob, contentType: loadedContentType } = await fetchAttachmentBlobWithSignedUrl(activeJobId, attachment, token, controller.signal)
+        const { blob, contentType: loadedContentType, servedVariant } = await fetchAttachmentBlobWithSignedUrl(activeJobId, attachment, token, controller.signal, attachment.kind === 'image' && !fullResolution ? 'screen' : undefined)
         const media = attachment.kind === 'image' ? await compatibleImageBlob(blob, attachment.filename) : blob
         if (controller.signal.aborted) return
+        setServedScreen(servedVariant === 'screen')
         setContentType(media.type || loadedContentType || attachment.mimeType)
         objectUrl = URL.createObjectURL(media)
         setMediaUrl(objectUrl)
@@ -5942,7 +5977,7 @@ function RemoteAttachmentPreview({
       controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [activeJobId, attachment, token])
+  }, [activeJobId, attachment, token, fullResolution])
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow
@@ -6046,6 +6081,11 @@ function RemoteAttachmentPreview({
       <section className={`attachment-preview ${isImage ? 'attachment-photo-preview' : ''}`} aria-label="Attachment preview">
         {isImage ? <button className="attachment-close-icon" type="button" onClick={onClose} aria-label="Close attachment" title="Close attachment"><X size={22} /></button> : null}
         {isImage ? <button className="attachment-download-icon" type="button" onClick={() => onDownload(attachment)} aria-label="Download photo" title="Download photo"><Download size={22} /></button> : null}
+        {isImage && servedScreen ? <button type="button" className="attachment-full-resolution" onClick={() => {
+          setPreviewState('loading')
+          setMediaUrl('')
+          setFullResolution(true)
+        }}>Full resolution</button> : null}
         {!isImage ? <header>
           <button className="workiz-icon-button" type="button" onClick={onClose} aria-label="Close attachment">
             <X size={28} />
@@ -7119,10 +7159,13 @@ async function fetchAttachmentBlobWithSignedUrl(
   attachment: Pick<GalleryAttachment, 'id' | 'source' | 'kind' | 'filename' | 'status' | 'mimeType'>,
   token: string,
   signal: AbortSignal,
+  variant?: AttachmentVariant,
 ) {
+  await Promise.resolve()
+  if (signal.aborted) throw new DOMException('Attachment request canceled', 'AbortError')
   let lastError: Error | null = null
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const signed = await fetchAttachmentViewUrl(jobId, attachment.id, token)
+    const signed = await fetchAttachmentViewUrl(jobId, attachment.id, token, variant, signal)
     const response = await fetch(signed.url, { signal, credentials: 'omit' })
     if (response.status === 403 && attempt === 0) {
       lastError = new Error('Attachment link expired')
@@ -7132,6 +7175,7 @@ async function fetchAttachmentBlobWithSignedUrl(
     return {
       blob: await response.blob(),
       contentType: response.headers.get('Content-Type') || attachment.mimeType,
+      servedVariant: signed.variant || 'original',
     }
   }
   throw lastError || new Error('Unable to load attachment')

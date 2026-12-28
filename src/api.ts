@@ -166,7 +166,10 @@ export type AttachmentUploadSession = {
   }
 }
 
+export type AttachmentVariant = 'thumb' | 'screen'
+
 export type AttachmentViewUrlResponse = {
+  variant?: AttachmentVariant | 'original'
   url: string
   expires_in_seconds: number
 }
@@ -670,11 +673,12 @@ export async function completeAttachmentUpload(jobId: string, attachmentId: stri
   return (await response.json()) as { attachment: JobAttachmentMetadata }
 }
 
-export async function fetchAttachmentViewUrl(jobId: string, attachmentId: string, token?: string) {
+export async function fetchAttachmentViewUrl(jobId: string, attachmentId: string, token?: string, variant?: AttachmentVariant, signal?: AbortSignal) {
   if (!apiUrl) throw new Error('API is not configured')
 
-  const response = await fetch(`${apiUrl}/api/jobs/${encodeURIComponent(jobId)}/attachments/${encodeURIComponent(attachmentId)}/url`, {
+  const response = await fetch(`${apiUrl}/api/jobs/${encodeURIComponent(jobId)}/attachments/${encodeURIComponent(attachmentId)}/url${variant ? `?variant=${variant}` : ''}`, {
     cache: 'no-store',
+    signal,
     headers: authHeaders(token),
   })
   if (!response.ok) throw await parseApiError(response, 'Unable to open attachment')
@@ -716,17 +720,24 @@ export async function deleteJobAttachment(jobId: string, attachmentId: string, t
   return (await response.json()) as { attachment: JobAttachmentMetadata }
 }
 
-export function uploadAttachmentFile(
+class TransientUploadError extends Error {}
+
+export async function uploadAttachmentFile(
   uploadUrl: string,
   file: File,
   options: {
     headers?: Record<string, string>
     signal?: AbortSignal
     timeoutMs?: number
+    retryTransientOnce?: boolean
     onProgress?: (progress: number) => void
   } = {},
 ) {
-  return new Promise<{ etag: string | null }>((resolve, reject) => {
+  const send = () => new Promise<{ etag: string | null }>((resolve, reject) => {
+    if (options.signal?.aborted) {
+      reject(new Error('Upload canceled'))
+      return
+    }
     const xhr = new XMLHttpRequest()
     const timeoutId = window.setTimeout(() => {
       xhr.abort()
@@ -750,11 +761,11 @@ export function uploadAttachmentFile(
         resolve({ etag: xhr.getResponseHeader('ETag') })
         return
       }
-      reject(new Error('Upload failed. Try again'))
+      reject([408, 429, 500, 502, 503, 504].includes(xhr.status) ? new TransientUploadError('Upload failed. Try again') : new Error('Upload failed. Try again'))
     }
     xhr.onerror = () => {
       cleanup()
-      reject(new Error('Upload failed. Try again'))
+      reject(new TransientUploadError('Upload failed. Try again'))
     }
     xhr.onabort = () => {
       cleanup()
@@ -768,6 +779,14 @@ export function uploadAttachmentFile(
     }
     xhr.send(file)
   })
+  try {
+    return await send()
+  } catch (error) {
+    if (!options.retryTransientOnce || !(error instanceof TransientUploadError) || options.signal?.aborted) throw error
+    options.onProgress?.(0)
+    await new Promise((resolve) => window.setTimeout(resolve, 350))
+    return send()
+  }
 }
 
 export async function fetchAvailabilityBlocks(token?: string, signal?: AbortSignal) {

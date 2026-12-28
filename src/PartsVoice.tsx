@@ -10,7 +10,7 @@ const messages: Record<string, string> = {
   RECOGNITION_FAILED: 'Could not recognize speech. Check your connection and try again.',
 }
 
-export function PartsVoice({ mode, disabled, language, onLanguageChange, onResult, label: customLabel }: { mode: VoiceMode | 'text'; disabled: boolean; language: string; onLanguageChange: (language: string) => void; onResult: (text: string) => void; label?: string }) {
+export function PartsVoice({ mode, disabled, language, onLanguageChange, onResult, label: customLabel }: { mode: VoiceMode | 'text'; disabled: boolean; language: string; onLanguageChange?: (language: string) => void; onResult: (text: string) => void; label?: string }) {
   const [unavailable, setUnavailable] = useState('Checking voice input...')
   const [status, setStatus] = useState<SpeechStatus | ''>('')
   const [error, setError] = useState('')
@@ -55,9 +55,12 @@ export function PartsVoice({ mode, disabled, language, onLanguageChange, onResul
   const label = customLabel || (mode === 'text' ? 'Dictate job text' : mode === 'model' ? 'Dictate model number' : mode === 'part_number' ? 'Dictate part number' : 'Dictate part name')
   return <div className="parts-voice">
     <div className="parts-voice-controls">
-      <button type="button" aria-label={label} title={unavailable || label} disabled={!!unavailable || disabled || !!status} className={status ? 'parts-mic active' : 'parts-mic'} onClick={() => void start()}><Mic size={20} /></button>
-      <select aria-label={mode === 'text' ? 'Job text language' : 'Voice language'} value={language} disabled={!!status || disabled} onChange={event => onLanguageChange(event.target.value)}><option value="en-US">EN</option><option value="ru-RU">RU</option></select>
-      {status ? <button type="button" aria-label="Cancel voice input" title="Cancel voice input" onClick={() => { cancel(); setStatus('') }}><X size={18} /></button> : null}
+      <button type="button" aria-label={!onLanguageChange && status ? 'Cancel voice input' : label} title={!onLanguageChange && status ? 'Cancel voice input' : unavailable || label} disabled={!!unavailable || disabled || (!!onLanguageChange && !!status)} className={status ? 'parts-mic active' : 'parts-mic'} onClick={() => {
+        if (status && !onLanguageChange) { cancel(); setStatus(''); return }
+        void start()
+      }}><Mic size={20} /></button>
+      {onLanguageChange ? <select aria-label="Voice language" value={language} disabled={!!status || disabled} onChange={event => onLanguageChange(event.target.value)}><option value="en-US">EN</option><option value="ru-RU">RU</option></select> : null}
+      {onLanguageChange && status ? <button type="button" aria-label="Cancel voice input" title="Cancel voice input" onClick={() => { cancel(); setStatus('') }}><X size={18} /></button> : null}
     </div>
     {status ? <p role="status">{status === 'listening' ? 'Listening...' : 'Recognizing...'}</p> : null}
     {unavailable ? <p className="parts-voice-unavailable">{unavailable}</p> : null}
