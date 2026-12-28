@@ -570,6 +570,8 @@ function App() {
     if (pageRef.current === 'receptionist' && Date.now() < callDetailBackUntilRef.current) return true
     const callDetailBack = document.querySelector<HTMLButtonElement>('dialog.receptionist-detail-screen[open] [data-receptionist-detail-back]')
     if (callDetailBack) { callDetailBackUntilRef.current = Date.now() + 1200; callDetailBack.click(); return true }
+    const callsBack = document.querySelector<HTMLButtonElement>('.receptionist-page [data-calls-back]')
+    if (callsBack && !document.querySelector('dialog[open]')) { callsBack.click(); return true }
     const inventoryPhotoClose=document.querySelector<HTMLButtonElement>('dialog.inventory-photo-viewer[open] [data-inventory-photo-close]')
     if(inventoryPhotoClose){inventoryPhotoClose.click();return true}
     const inventoryClose=document.querySelector<HTMLButtonElement>('dialog.inventory-dialog[open] header button[aria-label]')

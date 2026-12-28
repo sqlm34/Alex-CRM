@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Capacitor } from '@capacitor/core'
-import { ArrowLeft, Bell, Check, ChevronDown, Headset, MapPin, RefreshCw, Save, Trash2 } from 'lucide-react'
+import { ArrowLeft, Bell, CalendarDays, ChartNoAxesColumn, Check, ChevronRight, ClipboardList, Headset, History, Map as MapIcon, MapPin, Phone, RefreshCw, Save, Settings, ShieldOff, Smartphone, Trash2, UserRound, Wrench } from 'lucide-react'
 import { callDate, callTimeZone, groupCallsByDate } from '../shared/receptionist-calendar'
 import { callLocationMap, type CallLocation, type summarizeCallLocations } from '../shared/receptionist-location'
+import { dayHeading } from './crmUi'
 import { onPushSync } from './notifications'
 import { configuredApiUrl } from './api'
 import { defaultReceptionistSettings, type ReceptionistSettings } from '../shared/receptionist'
@@ -16,15 +17,33 @@ type Call = { job_id?: string | null; channel?: 'web' | 'phone'; location?: Call
 type Stats = { total_calls: number; booked_calls: number; pending_callbacks: number; priced_calls: number; recorded_cost_cents: number | string | null; mean_call_median_latency_ms: number | string | null }
 const cost = (cents: number | string | null | undefined) => cents == null ? 'Not reported' : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 3 }).format(Number(cents) / 100)
 type Diagnostics = { schemaReady: boolean; environmentEnabled: boolean; retellConfigured: boolean; bookingEnabled: boolean; smsEnabled: boolean; recordingsEnabled: boolean; providerRecordingVerified: boolean; liveVerification: string; lastSignedCallAt: string | null }
-type Tab = 'Callbacks' | 'Solicitations' | 'Abandoned calls' | 'Dashboard' | 'Calls' | 'Call locations' | 'Settings' | 'Diagnostics' | 'VIP Call Transfer' | 'Blocked Numbers'
+type Tab = 'Emily settings' | 'Service area' | 'Callbacks' | 'Solicitations' | 'Abandoned calls' | 'Dashboard' | 'Calls' | 'Call locations' | 'Settings' | 'Diagnostics' | 'VIP Call Transfer' | 'Blocked Numbers'
 const showCallInTab = (call: Call, tab: Tab) => tab === 'Solicitations'
   ? call.callback_status === 'pending' && call.support_category === 'business_solicitation'
   : tab === 'Callbacks' ? call.callback_status === 'pending' && call.callback_kind !== 'abandoned' && call.support_category !== 'business_solicitation' : true
 
+const callTabs: { tab: Tab; label: string }[] = [
+  { tab: 'Callbacks', label: 'Call back' }, { tab: 'Calls', label: 'All' }, { tab: 'Abandoned calls', label: 'Hung up' }, { tab: 'Solicitations', label: 'Sales' },
+]
+const settingsTabs: { tab: Tab; title: string; note: string; icon: ReactNode }[] = [
+  { tab: 'Service area', title: 'Service area', note: 'ZIP codes, coverage, Indianapolis boundary', icon: <MapPin size={22} /> },
+  { tab: 'Settings', title: 'What Emily books', note: 'On or off, appliances, diagnostic fee, phones', icon: <Wrench size={22} /> },
+  { tab: 'Blocked Numbers', title: 'Blocked numbers', note: 'Block, unblock, history', icon: <ShieldOff size={22} /> },
+  { tab: 'Call locations', title: 'Where calls come from', note: 'By city and ZIP, each month', icon: <MapIcon size={22} /> },
+  { tab: 'Dashboard', title: 'Call numbers', note: 'Calls, bookings, cost, speed', icon: <ChartNoAxesColumn size={22} /> },
+  { tab: 'Diagnostics', title: 'System check', note: 'Connections and a test notification', icon: <Smartphone size={22} /> },
+]
+const callResult = (call: Call) => call.support_category === 'business_solicitation' ? 'Sales call'
+  : call.callback_kind === 'abandoned' ? 'Hung up'
+    : call.callback_status === 'pending' ? 'Call back' : call.job_id ? 'Booked' : call.outcome.replaceAll('_', ' ')
+const callTone = (call: Call) => call.job_id ? 'complete' : call.callback_status === 'pending' && call.support_category !== 'business_solicitation' ? 'warn' : ''
+const duration = (call: Call) => call.duration_ms == null ? '' : `${Math.floor(Number(call.duration_ms) / 60000)}:${String(Math.floor(Number(call.duration_ms) / 1000) % 60).padStart(2, '0')} min`
+
 export function ReceptionistPage({ token, callId = '', onDetailClosed, onOpenJob, onOpenCustomer }: { token: string; callId?: string; onDetailClosed?: () => void; onOpenJob?: (id: string) => void; onOpenCustomer?: (id: string) => void }) {
-  const [tab, setTab] = useState<Tab>('Calls')
-  const [viewsOpen,setViewsOpen]=useState(false)
-  const viewsToggle=useRef<HTMLButtonElement>(null)
+  const [tab, setTab] = useState<Tab>('Callbacks')
+  const [dateOpen, setDateOpen] = useState(false)
+  // Open on the people waiting for a call; with nobody waiting, open on all calls.
+  const tabChosen = useRef(Boolean(callId))
   const [calls, setCalls] = useState<Call[]>([])
   const [abandoned, setAbandoned] = useState<Call[]>([])
   const [audio, setAudio] = useState<{ id: string; url?: string; reason?: string }>({ id: '' })
@@ -49,7 +68,6 @@ export function ReceptionistPage({ token, callId = '', onDetailClosed, onOpenJob
   const [selected, setSelected] = useState<Call | null>(null)
   const [blockPhone, setBlockPhone] = useState('')
   const [dateFilter, setDateFilter] = useState('')
-  const timeline = useRef<HTMLDivElement>(null)
   const [deleting, setDeleting] = useState(false)
   const deletedIds = useRef(new Set<string>())
   const detailDialog = useRef<HTMLDialogElement>(null)
@@ -93,7 +111,12 @@ export function ReceptionistPage({ token, callId = '', onDetailClosed, onOpenJob
         setCandidateZipDraft(loadedSettings.northIndianapolis?.candidateZips.join(', ') || '')
         setBoundaryDraft(loadedSettings.indianapolisBoundary ? JSON.stringify(loadedSettings.indianapolisBoundary, null, 2) : '')
         setBoundaryHash(loadedSettings.indianapolisBoundary ? await boundaryFingerprint(loadedSettings.indianapolisBoundary) : '')
-        setCalls((await request<Call[]>('/calls?timeline=true', { signal })).filter(call => !deletedIds.current.has(call.id)))
+        const loadedCalls = (await request<Call[]>('/calls?timeline=true', { signal })).filter(call => !deletedIds.current.has(call.id))
+        setCalls(loadedCalls)
+        if (!tabChosen.current) {
+          tabChosen.current = true
+          if (!loadedCalls.some(call => showCallInTab(call, 'Callbacks'))) setTab('Calls')
+        }
         setAbandoned((await request<Call[]>('/abandoned?timeline=true', { signal })).filter(call => !deletedIds.current.has(call.id)))
         setStats(await request<Stats>('/stats', { signal }))
       }
@@ -218,20 +241,27 @@ export function ReceptionistPage({ token, callId = '', onDetailClosed, onOpenJob
   }
   const isCallTab = tab === 'Calls' || tab === 'Callbacks' || tab === 'Solicitations' || tab === 'Abandoned calls'
   const callGroups = groupCallsByDate((tab === 'Abandoned calls' ? abandoned : calls.filter(call => showCallInTab(call, tab))).filter(call => !dateFilter || callDate(call.started_at) === dateFilter))
-  if (!dateFilter && !callGroups.some(group => group.date === callDate())) callGroups.unshift({ date: callDate(), calls: [] })
-  const dayLabel = (date: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))
-  return <section className="receptionist-page" aria-label="AI Receptionist">
-    <div className="receptionist-controls">
-    <header><h1><Headset aria-hidden="true" /> AI Receptionist</h1><button type="button" title="Refresh" aria-label="Refresh" disabled={busy} onClick={() => void load()}><RefreshCw size={20} /></button></header>
-    <div className="receptionist-view-picker" onKeyDown={event=>{if(event.key==='Escape'){setViewsOpen(false);viewsToggle.current?.focus()}}}>
-      <button ref={viewsToggle} className="receptionist-view-toggle" type="button" aria-label={`Receptionist sections: ${tab}`} aria-expanded={viewsOpen} aria-controls="receptionist-views" onClick={()=>setViewsOpen(open=>!open)}><span>{tab}</span><ChevronDown size={20} aria-hidden="true"/></button>
-      {viewsOpen&&<nav id="receptionist-views" aria-label="Receptionist views">{(['Callbacks', 'Solicitations', 'Abandoned calls', 'Dashboard', 'Calls', 'Call locations', 'Blocked Numbers', 'Settings', 'Diagnostics'] as Tab[]).map(value => <button type="button" key={value} aria-current={tab === value ? 'page' : undefined} onClick={() => { setTab(value);setViewsOpen(false);viewsToggle.current?.focus(); setSelected(null); setCallbackPhone(''); timeline.current?.scrollTo({ top: 0 }) }}><span>{value}{value === 'Callbacks' && stats?.pending_callbacks != null ? ` (${stats.pending_callbacks})` : ''}</span>{tab===value&&<Check size={18} aria-hidden="true"/>}</button>)}</nav>}
-    </div>
-    {isCallTab && <div className="receptionist-date-controls"><button type="button" onClick={() => { setDateFilter(''); timeline.current?.scrollTo({ top: 0, behavior: 'smooth' }) }}>Today</button><input type="date" aria-label="Filter call date" value={dateFilter} onChange={e => { setDateFilter(e.target.value); timeline.current?.scrollTo({ top: 0 }) }} /><button type="button" onClick={() => setDateFilter('')}>All calls</button></div>}
-    </div>
-    <div className="receptionist-scroll" ref={timeline}>
+  const waiting = calls.filter(call => showCallInTab(call, 'Callbacks')).length
+  const openTab = (next: Tab) => { tabChosen.current = true; setTab(next); setSelected(null); setCallbackPhone(''); window.scrollTo({ top: 0 }) }
+  const isMenu = tab === 'Emily settings'
+  const settingsTab = settingsTabs.find(item => item.tab === tab)
+  return <section className="receptionist-page" aria-label="Calls">
+    <header className="page-title">
+      {isCallTab ? null : <button type="button" className="ui-icon" data-calls-back aria-label={isMenu ? 'Back to calls' : 'Back to Emily settings'} onClick={() => openTab(isMenu ? waiting ? 'Callbacks' : 'Calls' : 'Emily settings')}><ArrowLeft size={22} /></button>}
+      <h1>{isCallTab ? 'Calls' : isMenu ? 'Emily settings' : settingsTab?.title || tab}</h1>
+      <button type="button" className="ui-icon" title="Refresh" aria-label="Refresh" disabled={busy} onClick={() => void load()}><RefreshCw size={20} /></button>
+      {isCallTab ? <>
+        <button type="button" className="ui-icon" title="Calls on a date" aria-label="Calls on a date" aria-expanded={dateOpen || Boolean(dateFilter)} onClick={() => { setDateOpen(!(dateOpen || dateFilter)); setDateFilter('') }}><CalendarDays size={22} /></button>
+        <button type="button" className="ui-icon" title="Emily settings" aria-label="Emily settings" onClick={() => openTab('Emily settings')}><Settings size={22} /></button>
+      </> : null}
+    </header>
+    {isCallTab ? <div className="receptionist-controls">
+      <div className="ui-seg" role="group" aria-label="Which calls">{callTabs.map(item => <button type="button" key={item.tab} aria-pressed={tab === item.tab} onClick={() => openTab(item.tab)}>{item.label}{item.tab === 'Callbacks' && waiting ? ` ${waiting}` : ''}</button>)}</div>
+      {dateOpen || dateFilter ? <div className="receptionist-date-controls"><input type="date" aria-label="Filter call date" value={dateFilter} onChange={e => setDateFilter(e.target.value)} /><button type="button" className="ui-btn small" onClick={() => setDateFilter(callDate())}>Today</button><button type="button" className="ui-btn small" onClick={() => { setDateFilter(''); setDateOpen(false) }}>All dates</button></div> : null}
+    </div> : null}
+    <div className="receptionist-body">
+    {isMenu ? <div className="ui-items">{settingsTabs.map(item => <button type="button" className="ui-item" key={item.tab} onClick={() => openTab(item.tab)}>{item.icon}<span><strong>{item.title}</strong><small>{item.note}</small></span><ChevronRight size={20} /></button>)}</div> : null}
     {tab === 'Blocked Numbers' && <BlockedNumbers request={request} initialPhone={blockPhone} />}
-    {isCallTab && <h2 className="receptionist-timeline-title">{tab}</h2>}
     {tab === 'Call locations' && <section className="receptionist-locations" aria-label="Monthly call locations">
       <label>Month<input type="month" value={month} min="2000-01" max="2099-12" onChange={event => { if (event.target.value) { setMonth(event.target.value); setLocationError('') } }} /></label>
       {locationError ? <p role="alert">{locationError}</p> : locations?.month !== month ? <p role="status">Loading call locations...</p> : <>
@@ -246,34 +276,26 @@ export function ReceptionistPage({ token, callId = '', onDetailClosed, onOpenJob
     {error && <p role="alert">{error}</p>}
     {busy && <p role="status">Loading…</p>}
     {diagnostics && !diagnostics.schemaReady && <p role="status">Setup pending · Database migration not applied</p>}
-    {tab === 'Dashboard' && <><p className="receptionist-state">{diagnostics?.environmentEnabled && settings.enabled ? (settings.testMode ? 'Test mode' : 'Live mode') : 'Disabled'}</p>
+    {tab === 'Dashboard' && <><p className="ui-tag complete receptionist-state">{diagnostics?.environmentEnabled && settings.enabled ? (settings.testMode ? 'Test mode' : 'Live mode') : 'Disabled'}</p>
       <dl className="receptionist-metrics"><div><dt>Total calls</dt><dd>{stats?.total_calls ?? '...'}</dd></div><div><dt>Booked calls</dt><dd>{stats?.booked_calls ?? '...'}</dd></div><div><dt>Pending callbacks</dt><dd>{stats?.pending_callbacks ?? '...'}</dd></div><div><dt>Recorded call cost</dt><dd>{cost(stats?.recorded_cost_cents)}</dd><small>{stats ? `${stats.priced_calls} of ${stats.total_calls} calls priced` : ''}</small></div><div><dt>Retell connection</dt><dd>{diagnostics?.lastSignedCallAt ? 'Call received' : 'Not verified'}</dd></div><div><dt>Mean call median latency</dt><dd>{stats?.mean_call_median_latency_ms == null ? 'Not reported' : `${Math.round(Number(stats.mean_call_median_latency_ms))} ms`}</dd></div></dl></>}
-{isCallTab && <div className="receptionist-calls schedule-timeline">
-      {!busy && !callGroups.length && <p>{tab === 'Callbacks' ? 'No pending callbacks' : 'No calls'}</p>}
-      {callGroups.map((group, index) => <div className="schedule-day-group" key={group.date}>
-        {(index === 0 || group.date.slice(0, 7) !== callGroups[index - 1].date.slice(0, 7)) && <div className="schedule-month-divider">{dayLabel(group.date, { month: 'long', year: 'numeric' })}</div>}
-        <div className="schedule-day-row">
-          <div className={`schedule-date-rail${group.date === callDate() ? ' today' : ''}`} aria-label={dayLabel(group.date, { dateStyle: 'full' })}>
-            <span>{dayLabel(group.date, { weekday: 'short' })}</span><strong>{dayLabel(group.date, { day: 'numeric' })}</strong>
-          </div>
-          <div className="schedule-job-stack">
-            {!group.calls.length && <p>No calls today</p>}
-            {group.calls.map(call => <article className="receptionist-call-card" key={call.id}>
-              <button type="button" onClick={() => void view(call)}>
-                {call.channel === 'web' && <span>Book by Voice</span>}
-                <strong>{call.customer || 'Unknown Caller'}</strong>
-                <span>{call.caller_phone || (call.phone_last_four ? `Ending in ${call.phone_last_four}` : 'Number not provided')}</span>
-                <span>{new Date(call.started_at).toLocaleTimeString('en-US', { timeZone: callTimeZone, hour: 'numeric', minute: '2-digit' })}</span>
-                <span>Duration: {call.duration_ms == null ? 'Not reported' : `${Math.floor(Number(call.duration_ms) / 60000)}:${String(Math.floor(Number(call.duration_ms) / 1000) % 60).padStart(2, '0')}`}</span>
-                <span>{call.support_category === 'business_solicitation' ? 'Business solicitation - not customer support' : call.callback_kind === 'abandoned' ? 'Manual review - callback consent unverified' : call.callback_status === 'pending' ? 'Callback / support review - appointment not confirmed' : call.outcome.replaceAll('_', ' ')}</span>
-                {call.support_category && <span>{call.support_category === 'missed_visit' ? 'Priority: missed visit' : call.support_category.replaceAll('_', ' ')}</span>}
-                {call.callback_status === 'pending' && <span>{call.consent_source === 'confirmed_callback_tool' ? call.support_category === 'business_solicitation' ? 'Solicitation recorded in tool' : 'Callback confirmed in tool' : 'Consent unverified - manual review'}</span>}
-                {tab !== 'Calls' && <span>{call.reason}</span>}
-              </button>
-            </article>)}
-          </div>
-        </div>
-      </div>)}
+    {isCallTab && <div className="receptionist-calls">
+      {!busy && !callGroups.length && <p className="ui-none">{tab === 'Callbacks' ? 'Nobody is waiting for a call' : 'No calls'}</p>}
+      {callGroups.map(group => { const heading = dayHeading(group.date, callDate()); return <section key={group.date}>
+        <h2 className="schedule-day-heading">{group.date === callDate() ? 'Today' : heading.name}<span>{heading.date}</span></h2>
+        <div className="ui-items">{group.calls.map(call => <button type="button" className="ui-item receptionist-call-card" key={call.id} onClick={() => void view(call)}>
+          <span>
+            <strong>{call.customer || 'Unknown caller'}</strong>
+            <small>{call.caller_phone || (call.phone_last_four ? `Ending in ${call.phone_last_four}` : 'Number not provided')}</small>
+            {tab !== 'Calls' && call.reason ? <small>{call.reason}</small> : null}
+            <small>{new Date(call.started_at).toLocaleTimeString('en-US', { timeZone: callTimeZone, hour: 'numeric', minute: '2-digit' })}{duration(call) ? `, ${duration(call)}` : ''}{call.channel === 'web' ? ', website voice booking' : ''}</small>
+            {call.callback_status === 'pending' && call.consent_source !== 'confirmed_callback_tool' ? <small>Did not clearly ask for a call back, check first</small> : null}
+          </span>
+          <span className="receptionist-call-tags">
+            <span className={`ui-tag ${callTone(call)}`}>{callResult(call)}</span>
+            {call.support_category && call.support_category !== 'business_solicitation' ? <span className={`ui-tag${call.support_category === 'missed_visit' ? ' owe' : ''}`}>{call.support_category.replaceAll('_', ' ')}</span> : null}
+          </span>
+        </button>)}</div>
+      </section> })}
       {selected && <dialog ref={detailDialog} className="receptionist-detail-screen" aria-labelledby="receptionist-detail-title" data-disable-swipe-back
         onCancel={event => { if (deleting) event.preventDefault(); else setSelected(null) }}
         onTouchStart={event => {
@@ -289,35 +311,42 @@ export function ReceptionistPage({ token, callId = '', onDetailClosed, onOpenJob
           const touch = event.changedTouches[0]
           if (!deleting && start && touch && touch.clientX - start.x >= 80 && Math.abs(touch.clientY - start.y) < 50 && Date.now() - start.time < 1200) setSelected(null)
         }}>
-        <header><button type="button" autoFocus disabled={deleting} data-receptionist-detail-back aria-label="Back to calls" title="Back to calls" onClick={() => setSelected(null)}><ArrowLeft size={22} /></button><h2 id="receptionist-detail-title">{selected.customer || selected.caller_phone || 'Call details'}</h2></header>
+        <header><button type="button" className="ui-icon" autoFocus disabled={deleting} data-receptionist-detail-back aria-label="Back to calls" title="Back to calls" onClick={() => setSelected(null)}><ArrowLeft size={22} /></button><span>{selected.channel === 'web' ? 'Website voice booking' : 'Phone call with Emily'}</span><span className={`ui-tag ${callTone(selected)}`}>{callResult(selected)}</span></header>
         <section className="receptionist-detail-content">
-          {selected.channel === 'web' && <p className="receptionist-state">Book by Voice</p>}
-          {selected.started_at && <p>{new Date(selected.started_at).toLocaleString()}</p>}
-          {selected.location && <div className="receptionist-location"><p>{[selected.location.city, selected.location.zip].filter(Boolean).join(' · ') || 'Location not provided'}</p>
-            {callLocationMap(selected.location) && <a href={callLocationMap(selected.location)!} target="_blank" rel="noopener noreferrer"><MapPin size={20} aria-hidden="true" /> View ZIP area on map</a>}
-          </div>}
-          <p>{selected.summary || 'No summary'}</p>{selected.reason && <p>{selected.reason}</p>}
-          {selected.job_id && <div className="receptionist-date-controls">
-            {onOpenJob && <button type="button" onClick={() => { setSelected(null); onOpenJob(selected.job_id!) }}>Open Job</button>}
-            {onOpenCustomer && <button type="button" onClick={() => { setSelected(null); onOpenCustomer(selected.job_id!) }}>Open Customer</button>}
-          </div>}
-          {selected.channel !== 'web' && selected.caller_phone && <><CallNumberBlock key={selected.caller_phone} phone={selected.caller_phone} request={request}/><button type="button" onClick={() => { setBlockPhone(selected.caller_phone || ''); setSelected(null); setTab('Blocked Numbers') }}>Number history</button></>}
-          <dl><dt>Call cost</dt><dd>{cost(selected.cost_cents)}</dd><dt>Median response latency</dt><dd>{selected.latency_ms == null ? 'Not reported' : `${Math.round(Number(selected.latency_ms))} ms`}</dd></dl>
+          <h2 id="receptionist-detail-title">{selected.customer || selected.caller_phone || 'Call details'}</h2>
+          <p className="ui-none">{[callbackPhone || selected.caller_phone, selected.started_at && new Date(selected.started_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }), duration(selected)].filter(Boolean).join(', ')}</p>
+          <p className="receptionist-summary">{selected.summary || 'No summary'}</p>{selected.reason && <p className="receptionist-summary">{selected.reason}</p>}
           <div className="receptionist-recording">
-            {audio.id === selected.id && audio.url ? <audio key={selected.id} controls preload="metadata" src={audio.url} aria-label="Call recording" onError={() => setAudio({ id: selected.id, reason: 'Unable to play recording. Please retry.' })} /> : <><p role="status">{audio.id === selected.id ? audio.reason : 'Recording'}</p><button type="button" onClick={() => void listen(selected)}><Headset size={18} /> Listen to recording</button></>}
+            {audio.id === selected.id && audio.url ? <audio key={selected.id} controls preload="metadata" src={audio.url} aria-label="Call recording" onError={() => setAudio({ id: selected.id, reason: 'Unable to play recording. Please retry.' })} /> : <><p role="status">{audio.id === selected.id ? audio.reason : 'Recording'}</p><button type="button" className="ui-btn" onClick={() => void listen(selected)}><Headset size={18} /> Listen to recording</button></>}
           </div>
-          {(callbackPhone || selected.caller_phone) && <a href={`tel:${callbackPhone || selected.caller_phone}`}>{callbackPhone || selected.caller_phone}</a>}
+          <div className="receptionist-actions">
+            {(callbackPhone || selected.caller_phone) && <a className={`ui-btn${selected.callback_status === 'pending' ? ' go' : ''}`} href={`tel:${callbackPhone || selected.caller_phone}`}><Phone size={19} />Call back</a>}
+            {selected.job_id && onOpenJob && <button type="button" className="ui-btn" onClick={() => { setSelected(null); onOpenJob(selected.job_id!) }}><ClipboardList size={19} />Open order</button>}
+            {selected.job_id && onOpenCustomer && <button type="button" className="ui-btn" onClick={() => { setSelected(null); onOpenCustomer(selected.job_id!) }}><UserRound size={19} />Open client</button>}
+          </div>
           {error && <p role="alert">{error}</p>}
-          {selected.callback_status === 'pending' && <button type="button" disabled={busy} onClick={() => void resolve(selected)}><Check size={18} />{selected.callback_kind === 'abandoned' ? ' Resolve follow-up' : ' Resolve callback'}</button>}
-          <footer className="receptionist-delete-footer"><button type="button" className="receptionist-delete-button" disabled={deleting || busy} onClick={() => void removeConversation(selected)}><Trash2 size={20} aria-hidden="true" />{deleting ? 'Deleting...' : 'Delete conversation'}</button></footer>
+          {selected.callback_status === 'pending' && <button type="button" className="ui-line" disabled={busy} onClick={() => void resolve(selected)}><Check size={22} /><span>{selected.callback_kind === 'abandoned' ? 'Resolve follow-up' : 'Mark as handled'}<small>Removes it from Call back</small></span></button>}
+          {selected.location && (callLocationMap(selected.location)
+            ? <a className="ui-line" href={callLocationMap(selected.location)!} target="_blank" rel="noopener noreferrer"><MapPin size={22} aria-hidden="true" /><span>{[selected.location.city, selected.location.zip].filter(Boolean).join(', ') || 'Location not provided'}<small>Open the ZIP area on the map</small></span></a>
+            : <p className="ui-line"><MapPin size={22} aria-hidden="true" /><span>{[selected.location.city, selected.location.zip].filter(Boolean).join(', ') || 'Location not provided'}</span></p>)}
+          {selected.channel !== 'web' && selected.caller_phone && <><CallNumberBlock key={selected.caller_phone} phone={selected.caller_phone} request={request}/><button type="button" className="ui-line" onClick={() => { setBlockPhone(selected.caller_phone || ''); openTab('Blocked Numbers') }}><History size={22} /><span>Number history</span></button></>}
+          <button type="button" className="ui-line receptionist-delete-button" disabled={deleting || busy} onClick={() => void removeConversation(selected)}><Trash2 size={22} aria-hidden="true" /><span>{deleting ? 'Deleting...' : 'Delete conversation'}<small>The order and the client stay</small></span></button>
+          <details><summary>Technical details</summary><dl className="ui-totals"><div><dt>Call cost</dt><dd>{cost(selected.cost_cents)}</dd></div><div><dt>Median response latency</dt><dd>{selected.latency_ms == null ? 'Not reported' : `${Math.round(Number(selected.latency_ms))} ms`}</dd></div></dl></details>
         </section>
       </dialog>}</div>}
-    {tab === 'Settings' && <form onSubmit={e => { e.preventDefault(); void save() }}>
+    {(tab === 'Settings' || tab === 'Service area') && <form className="receptionist-form" onSubmit={e => { e.preventDefault(); void save() }}>
+      {tab === 'Settings' ? <>
       <label className="receptionist-toggle"><input type="checkbox" checked={settings.enabled} onChange={e => setSettings({ ...settings, enabled: e.target.checked })} /> {settings.testMode ? 'Enable test agent' : 'Enable agent'}</label>
-      <label>Service ZIP codes<input value={zipDraft} onChange={e => setZipDraft(e.target.value)} /></label>
+      <fieldset><legend>Appliances</legend>{defaultReceptionistSettings.appliances.map(appliance => <label className="receptionist-toggle" key={appliance}><input type="checkbox" checked={settings.appliances.includes(appliance)} onChange={e => setSettings({ ...settings, appliances: e.target.checked ? [...settings.appliances, appliance] : settings.appliances.filter(a => a !== appliance) })} />{appliance}</label>)}</fieldset>
+      <label>Public phone<input type="tel" value={settings.publicPhone} onChange={e => setSettings({ ...settings, publicPhone: e.target.value })} /></label>
+      <label>Separate transfer phone<input type="tel" value={settings.transferPhone} onChange={e => setSettings({ ...settings, transferPhone: e.target.value })} /></label>
+      <label>Approved diagnostic fee<small>The diagnostic service call is $89. After diagnosis, the technician provides a repair quote. The fee is waived only if you approve that quote before the same visit ends, even if the repair is completed later. If you approve after that visit ends, the $89 is not refunded or credited toward the repair.</small><input maxLength={120} value={settings.diagnosticFee} onChange={e => setSettings({ ...settings, diagnosticFee: e.target.value })} /></label>
+      <label className="receptionist-toggle"><input type="checkbox" checked={settings.suspectedSealedSystemDiagnostic} onChange={e => setSettings({ ...settings, suspectedSealedSystemDiagnostic: e.target.checked })} /> Allow diagnostic for suspected sealed-system issue</label>
+      </> : <>
+      <label>Service ZIP codes<textarea rows={3} value={zipDraft} onChange={e => setZipDraft(e.target.value)} /></label>
       {!!settings.zipOnlyZips?.length && <p>ZIP-only approval: {settings.zipOnlyZips.join(', ')}. No geographic verification.</p>}
       <fieldset><legend>ZIP coverage</legend>{[...new Set([...zipDraft.split(','), ...primaryZipDraft.split(','), ...candidateZipDraft.split(',')].map(zip => zip.trim()).filter(zip => /^\d{5}$/.test(zip)))].sort().map(zip => <label key={zip}>{zip}<select aria-label={`Coverage ${zip}`} value={zipCoverageStatus(settings, zip)} onChange={e => setSettings({ ...settings, zipCoverage: { ...settings.zipCoverage, [zip]: e.target.value as ZipCoverage } })}><option value="full">Full coverage</option><option value="partial">Partial - verify boundary</option><option value="manual">Owner review</option></select></label>)}</fieldset>
-      <fieldset><legend>Indianapolis service boundary</legend>
+      <details className="ui-disclosure"><summary>Indianapolis service boundary</summary><fieldset>
         <label>North Indianapolis primary ZIP codes<input value={primaryZipDraft} onChange={e => setPrimaryZipDraft(e.target.value)} /></label>
         <label>North Indianapolis candidate ZIP codes<input value={candidateZipDraft} onChange={e => setCandidateZipDraft(e.target.value)} /></label>
         <p>Geographic authority: owner-approved North Indianapolis screenshot</p>
@@ -336,16 +365,12 @@ export function ReceptionistPage({ token, callId = '', onDetailClosed, onOpenJob
         }} /></label>
         <p>Automatic booking requires a separately approved boundary release.</p>
         {boundaryHash && <output style={{ overflowWrap: 'anywhere' }}>Saved boundary SHA-256: {boundaryHash}</output>}
-      </fieldset>
-      <fieldset><legend>Appliances</legend>{defaultReceptionistSettings.appliances.map(appliance => <label className="receptionist-toggle" key={appliance}><input type="checkbox" checked={settings.appliances.includes(appliance)} onChange={e => setSettings({ ...settings, appliances: e.target.checked ? [...settings.appliances, appliance] : settings.appliances.filter(a => a !== appliance) })} />{appliance}</label>)}</fieldset>
-      <label>Public phone<input type="tel" value={settings.publicPhone} onChange={e => setSettings({ ...settings, publicPhone: e.target.value })} /></label>
-      <label>Separate transfer phone<input type="tel" value={settings.transferPhone} onChange={e => setSettings({ ...settings, transferPhone: e.target.value })} /></label>
-      <label>Approved diagnostic fee — The diagnostic service call is $89. After diagnosis, the technician provides a repair quote. The fee is waived only if you approve that quote before the same visit ends, even if the repair is completed later. If you approve after that visit ends, the $89 is not refunded or credited toward the repair.<input maxLength={120} value={settings.diagnosticFee} onChange={e => setSettings({ ...settings, diagnosticFee: e.target.value })} /></label>
-      <label className="receptionist-toggle"><input type="checkbox" checked={settings.suspectedSealedSystemDiagnostic} onChange={e => setSettings({ ...settings, suspectedSealedSystemDiagnostic: e.target.checked })} /> Allow diagnostic for suspected sealed-system issue</label>
-      <button type="submit" disabled={busy || !diagnostics?.schemaReady}><Save size={18} /> Save settings</button>
+      </fieldset></details>
+      </>}
+      <button type="submit" className="ui-btn go" disabled={busy || !diagnostics?.schemaReady}><Save size={18} /> Save settings</button>
     </form>}
     {tab === 'Diagnostics' && diagnostics && <dl className="receptionist-diagnostics">{[['Database', diagnostics.schemaReady ? 'Ready' : 'Not ready'], ['Environment gate', diagnostics.environmentEnabled ? 'Enabled' : 'Disabled'], ['Retell configuration', diagnostics.lastSignedCallAt ? 'Signed call verified' : diagnostics.retellConfigured ? 'Configured; connection not verified' : 'Incomplete'], ['Automatic booking', diagnostics.bookingEnabled ? 'Enabled' : 'Disabled'], ['SMS', diagnostics.smsEnabled ? 'Enabled' : 'Disabled'], ['Provider recording', diagnostics.providerRecordingVerified ? (diagnostics.recordingsEnabled ? 'Enabled' : 'Disabled') : 'Not verified'], ['Live verification', diagnostics.liveVerification]].map(([label, status]) => <div key={label}><dt>{label}</dt><dd>{status}</dd></div>)}</dl>}
-    {tab === 'Diagnostics' && diagnostics?.schemaReady && <div><button type="button" disabled={busy || Boolean(pushResult)} onClick={() => void testPush()}><Bell size={18} /> Test notification</button>{pushResult && <p role="status">{pushResult}</p>}</div>}
+    {tab === 'Diagnostics' && diagnostics?.schemaReady && <div><button type="button" className="ui-btn wide" disabled={busy || Boolean(pushResult)} onClick={() => void testPush()}><Bell size={18} /> Test notification</button>{pushResult && <p role="status">{pushResult}</p>}</div>}
     </div>
   </section>
 }

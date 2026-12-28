@@ -431,3 +431,113 @@ button.ui-line:hover { background: #faf9f6; }
   .ui-sheet[open] > section, .crm-ui .payment-modal, .crm-ui .invoice-preview { animation: ui-up .18s ease-out; }
   @keyframes ui-up { from { transform: translateY(24px); opacity: .4; } }
 }
+
+/* Costs on a job: heading, Add, the list, then the totals. */
+.job-costs { position: relative; }
+.receipt-costs { display: flex; flex-direction: column; font-size: 15px; }
+.receipt-overview { display: contents; }
+.crm-ui .receipt-add-controls { position: absolute; right: 0; top: 0; z-index: 3; display: grid; justify-items: end; gap: 0; }
+.crm-ui .receipt-costs .receipt-add-button { width: auto; height: auto; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--blue); font-weight: 600; font-size: 15px; padding: 0; }
+.receipt-add-button::after { content: 'Add'; }
+.receipt-add-button svg { width: 19px; height: 19px; }
+.crm-ui .receipt-add-menu { border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 14px 34px #11233d2e; background: #fff; padding: 4px 14px; display: grid; gap: 0; }
+.crm-ui .receipt-add-menu button { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: var(--ink); font-weight: 500; font-size: 15px; }
+.crm-ui .receipt-add-menu button:last-child { border: 0; }
+.receipt-summary { order: 9; }
+.crm-ui .receipt-summary { margin: 0; padding: 10px 0 0; display: grid; gap: 5px; border: 0; background: none; }
+.crm-ui .receipt-summary > div { display: flex; justify-content: space-between; gap: 12px; padding: 0; border: 0; background: none; font-size: 15px; font-weight: 400; }
+.crm-ui .receipt-summary dt { color: var(--soft); font-weight: 400; font-size: 15px; }
+.crm-ui .receipt-summary dd { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 400; color: var(--ink); }
+.crm-ui .receipt-summary .receipt-net-income { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; }
+.crm-ui .receipt-summary .receipt-net-income :is(dt, dd) { font-size: 17px; font-weight: 700; color: var(--ink); }
+.receipt-net-income small { display: block; font-size: 13px; font-weight: 500; color: var(--soft); }
+.receipt-list { display: block; }
+.crm-ui .receipt-entry { display: block; margin: 0; padding: 12px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+.crm-ui .receipt-entry small { display: block; font-size: 14px; color: var(--soft); }
+.crm-ui .receipt-entry-heading { display: flex; gap: 12px; align-items: flex-start; }
+.receipt-entry-heading svg { color: var(--soft); flex: none; margin-top: 2px; }
+.crm-ui .receipt-supplier { flex: 1; min-width: 0; font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
+.crm-ui .receipt-entry-price { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.crm-ui .receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.crm-ui .receipt-list .receipt-actions .secondary-action, .crm-ui .inventory-job .receipt-actions .secondary-action { min-height: 40px; padding: 0 12px; font-size: 14px; }
+.crm-ui .receipt-review { margin: 12px 0; padding: 14px; border: 1px solid var(--line2); border-radius: 14px; background: #faf9f6; }
+.crm-ui .receipt-review h4 { font-size: 17px; margin-bottom: 8px; }
+.crm-ui .receipt-costs label { font-size: 14px; font-weight: 600; color: var(--soft); }
+.crm-ui .receipt-costs input:not([type=checkbox]), .crm-ui .receipt-costs select { min-height: 48px; padding: 11px 13px; border: 1px solid var(--line2); border-radius: 11px; font-size: 16px; font-weight: 500; }
+.crm-ui .receipt-check { display: flex; align-items: center; gap: 11px; color: var(--ink); font-weight: 500; }
+
+/* Older dialogs keep their layout and take the new colours and type. */
+.crm-ui .fi-overlay { background: #0e1b2e8c; padding: 0; }
+.crm-ui .fi-dialog { color: var(--ink); border-radius: 0; box-shadow: none; }
+.crm-ui .fi-header { background: #fff; border-color: var(--line); }
+.crm-ui .fi-header h3 { font-size: 20px; color: var(--ink); }
+.crm-ui .fi-header button { color: var(--ink); font-weight: 600; }
+.crm-ui .fi-search { border: 1px solid var(--line2); border-radius: 11px; }
+.crm-ui .fi-search input { border: 0; background: none; }
+.crm-ui .fi-custom { color: var(--blue); font-weight: 600; min-height: 48px; padding: 10px 0; }
+.crm-ui .fi-catalog-row { border-color: var(--line); }
+.crm-ui .fi-catalog-select { padding: 12px 0; gap: 2px; color: var(--ink); }
+.crm-ui .fi-catalog-select strong { font-size: 16px; font-weight: 600; }
+.crm-ui .fi-catalog-select span { font-weight: 500; color: var(--soft); font-variant-numeric: tabular-nums; }
+.crm-ui .fi-catalog-actions button { color: var(--soft); }
+.crm-ui .fi-selected h3 { font-size: 23px; margin: 4px 0 14px; padding-bottom: 14px; border-color: var(--line); color: var(--ink); }
+.crm-ui .fi-price-quantity > strong { color: var(--ink); font-size: 26px; }
+.crm-ui .fi-stepper button { background: var(--bluebg); border: 0; border-radius: 12px; color: var(--blueink); }
+.crm-ui .fi-taxable { background: var(--greenbg); color: var(--green); border-radius: 6px; font-weight: 600; }
+.crm-ui .fi-footer { border-color: var(--line); }
+.crm-ui .fi-footer button { min-height: 50px; border-radius: 11px; font-weight: 600; text-align: center; }
+.crm-ui .fi-footer .primary-action { background: var(--sun); color: var(--navy3); font-weight: 700; }
+.crm-ui .fi-footer > button:not(.primary-action) { color: var(--ink); border: 1px solid var(--line2); }
+.crm-ui .fi-footer > .danger { display: inline-flex; align-items: center; gap: 7px; color: var(--red) !important; }
+.crm-ui .fi-editor input:not([type=checkbox]), .crm-ui .fi-editor textarea { border: 1px solid var(--line2); border-radius: 11px; color: var(--ink); }
+
+.crm-ui .parts-screen { color: var(--ink); font-family: var(--alex-font); }
+.crm-ui .parts-screen-header { border-color: var(--line); }
+.crm-ui .parts-screen-header h2 { font-size: 20px; }
+.crm-ui .parts-screen-header span { color: var(--soft); font-size: 14px; }
+.crm-ui .parts-screen-header button { border: 0; border-radius: 12px; }
+.crm-ui .parts-workspace { font-size: 15px; }
+.crm-ui .parts-workspace > .parts-block { background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+.crm-ui .parts-suppliers .parts-block { background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+.crm-ui .parts-block h3 { font-size: 17px; font-weight: 700; color: var(--ink); }
+.crm-ui .parts-workspace button, .crm-ui .parts-workspace a { border: 1px solid var(--line2); border-radius: 11px; font-weight: 600; font-size: 15px; color: var(--ink); }
+.crm-ui .parts-workspace .parts-query-clear { border: 0; }
+.crm-ui .parts-workspace label { font-size: 14px; }
+.crm-ui .parts-workspace input:not([type=checkbox], [type=radio]) { min-height: 48px; border: 1px solid var(--line2); border-radius: 11px; font-size: 16px; color: var(--ink); }
+.crm-ui .parts-workspace .parts-search-mode { border: 0; border-radius: 11px; padding: 3px; background: #e7e5de; }
+.crm-ui .parts-search-mode span { border-radius: 8px; padding: 10px 6px; font-weight: 600; font-size: 14px; }
+.crm-ui .parts-search-mode input:checked + span { background: #fff; color: var(--ink); box-shadow: 0 1px 2px #11233d26; }
+.crm-ui .parts-query-block > button[type=submit] { background: var(--sun); border-color: var(--sun); color: var(--navy3); font-weight: 700; min-height: 50px; }
+.crm-ui .parts-workspace .parts-diagram-fallback { background: #fff; color: var(--ink); }
+.crm-ui .parts-diagram-fallback img { background: #002859; border-radius: 6px; padding: 4px 8px; box-sizing: border-box; }
+.crm-ui .parts-best { color: var(--green); }
+.parts-voice-controls { display: flex; gap: 6px; align-items: center; }
+.crm-ui .parts-voice-controls button { width: 48px; height: 48px; display: grid; place-items: center; border: 1px solid var(--line2); border-radius: 11px; background: #fff; }
+.crm-ui .parts-voice-controls .parts-mic.active { background: var(--greenbg); color: var(--green); }
+.crm-ui .parts-voice-controls select { width: 66px; min-height: 48px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 11px; margin: 0; font-size: 15px; font-weight: 600; }
+.crm-ui .parts-voice > p { font-size: 14px; }
+
+.crm-ui .crm-service-times legend { display: none; }
+.crm-ui .crm-time-range label { font-size: 14px; }
+.crm-ui .crm-time-range button, .crm-ui .crm-time-add { min-height: 48px; border: 1px solid var(--line2); border-radius: 11px; color: var(--ink); font-weight: 500; }
+.crm-ui .crm-time-range .crm-time-remove { border: 0; background: none; color: var(--soft); }
+.crm-ui .crm-time-add { border: 0; background: none; color: var(--blue); font-weight: 600; padding: 0; }
+.crm-ui .crm-time-dialog { border-radius: 18px; color: var(--ink); font-family: var(--alex-font); }
+.crm-ui .crm-time-dialog button, .crm-ui .crm-time-fields input { font-family: var(--alex-font); color: var(--ink); }
+.crm-ui .crm-time-dial, .crm-ui .crm-time-fields input { background: var(--bluebg); }
+.crm-ui .crm-time-fields input { font-size: 38px; border-color: #c6d8ec; padding: 0; margin: 0; }
+.crm-ui .crm-time-period button { text-align: center; }
+.crm-ui .crm-time-dial button { text-align: center; }
+.crm-ui :is(.crm-time-dial, .crm-time-period) button[aria-pressed=true] { background: var(--navy); color: #fff; }
+.crm-ui .crm-time-actions button { color: var(--blue); text-align: center; }
+.crm-ui .expense-calculator { background: #fff; color: var(--ink); border: 0; font-family: var(--alex-font); }
+.crm-ui .expense-calculator header button { background: #f0eee8; color: var(--ink); }
+.crm-ui .expense-calculator-expression { color: var(--soft); }
+.crm-ui .expense-calculator output { font-weight: 700; font-variant-numeric: tabular-nums; }
+.crm-ui .expense-calculator-error { color: var(--red); }
+.crm-ui .expense-calculator-keys { gap: 8px; }
+.crm-ui .expense-calculator-keys button { aspect-ratio: auto; height: 56px; border-radius: 12px; background: #f0eee8; color: var(--ink); font: 600 20px var(--alex-font); text-align: center; }
+.crm-ui .expense-calculator-keys button.operation { background: var(--navy); color: #fff; }
+.crm-ui .expense-calculator-keys button.selected { background: var(--sun); color: var(--navy3); }
+.crm-ui .expense-calculator button:active { filter: brightness(.94); }
+@media (min-width: 861px) { .crm-ui .fi-overlay { padding: 24px; } .crm-ui .fi-dialog { border-radius: 18px; } }

@@ -23,9 +23,8 @@ export function CallNumberBlock({ phone, request }: { phone: string; request: <T
     finally { setBusy(false) }
   }
   return <section aria-label="Phone blocking">
-    {blocked && <p className="receptionist-state">Blocked</p>}
-    <button type="button" disabled={blocked===null || busy} onClick={() => setOpen(true)}>{blocked ? <ShieldCheck size={18}/> : <ShieldOff size={18}/>} {blocked ? 'Unblock Number' : 'Block Number'}</button>
-    {open && <div role="group" aria-label="Confirm number status"><p>{blocked ? 'Unblock' : 'Block'} {phone}?</p><label>Reason (optional)<input value={reason} maxLength={500} onChange={e => setReason(e.target.value)}/></label><div className="receptionist-date-controls"><button type="button" disabled={busy} onClick={() => void save()}>{busy ? 'Saving...' : 'Confirm'}</button><button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button></div></div>}
+    <button type="button" className="ui-line" disabled={blocked===null || busy} onClick={() => setOpen(true)}>{blocked ? <ShieldCheck size={22}/> : <ShieldOff size={22}/>}<span>{blocked ? 'Unblock this number' : 'Block this number'}<small>{blocked ? 'Blocked now' : 'Emily will not answer it'}</small></span></button>
+    {open && <div className="receptionist-confirm" role="group" aria-label="Confirm number status"><p>{blocked ? 'Unblock' : 'Block'} {phone}?</p><label>Reason (optional)<input value={reason} maxLength={500} onChange={e => setReason(e.target.value)}/></label><div className="ui-row"><button type="button" className="ui-btn" disabled={busy} onClick={() => setOpen(false)}>Cancel</button><button type="button" className="ui-btn dark" disabled={busy} onClick={() => void save()}>{busy ? 'Saving...' : 'Confirm'}</button></div></div>}
     {error && <p role="alert">{error}</p>}
   </section>
 }

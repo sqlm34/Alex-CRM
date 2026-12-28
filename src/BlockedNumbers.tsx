@@ -41,28 +41,26 @@ export function BlockedNumbers({ request, initialPhone = '' }: { request: Reques
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to load history') }
   }
   return <section aria-label="Blocked Numbers">
-    <h2>Blocked Numbers</h2>
     {error && <p role="alert">{error}</p>}
-    <form onSubmit={e => { e.preventDefault(); setPending({number: phone, blocked: true, note: reason}) }}>
+    <form className="receptionist-form" onSubmit={e => { e.preventDefault(); setPending({number: phone, blocked: true, note: reason}) }}>
       <label>Phone number<input type="tel" autoComplete="tel" required value={phone} onChange={e => setPhone(e.target.value)} /></label>
       <label>Reason (optional)<input maxLength={500} value={reason} onChange={e => setReason(e.target.value)} /></label>
-      <button disabled={busy || loading || pending !== null} type="submit"><ShieldOff size={18} />{busy ? 'Saving...' : 'Block Number'}</button>
+      <button className="ui-btn dark" disabled={busy || loading || pending !== null} type="submit"><ShieldOff size={18} />{busy ? 'Saving...' : 'Block Number'}</button>
     </form>
-    {pending && <div role="group" aria-label="Confirm number status">
+    {pending && <div className="receptionist-confirm" role="group" aria-label="Confirm number status">
       <p>{pending.blocked ? 'Block' : 'Unblock'} <strong>{pending.number}</strong>?</p>
       <p>{pending.blocked ? 'Future calls from this number will be rejected by the inbound filter.' : 'Allow future calls from this number.'}</p>
-      <div className="receptionist-date-controls">
-        <button type="button" disabled={busy} onClick={() => void change(pending.number,pending.blocked,pending.note)}>{busy ? 'Saving...' : 'Confirm'}</button>
-        <button type="button" disabled={busy} onClick={() => setPending(null)}>Cancel</button>
+      <div className="ui-row">
+        <button type="button" className="ui-btn dark" disabled={busy} onClick={() => void change(pending.number,pending.blocked,pending.note)}>{busy ? 'Saving...' : 'Confirm'}</button>
+        <button type="button" className="ui-btn" disabled={busy} onClick={() => setPending(null)}>Cancel</button>
       </div>
     </div>}
     <label>Search numbers<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
-    {loading ? <p role="status">Loading...</p> : rows.filter(row => `${row.phone} ${row.reason}`.toLowerCase().includes(search.toLowerCase())).map(row => <article className="receptionist-call-card" key={row.phone}>
-      <p><strong>{row.phone}</strong> · {row.blocked ? 'Blocked' : 'Allowed'}</p>
-      <p>{row.reason}</p><p>{new Date(row.updated_at).toLocaleString()}</p>
-      <button disabled={busy || pending !== null} type="button" onClick={() => setPending({number:row.phone,blocked:!row.blocked,note:row.reason})}>{row.blocked ? <ShieldCheck size={18} /> : <ShieldOff size={18} />}{row.blocked ? 'Unblock Number' : 'Block Number'}</button>
-      <button type="button" disabled={busy} onClick={() => void showHistory(row.phone)}>History</button>
-    </article>)}
+    {loading ? <p role="status">Loading...</p> : <div className="ui-items">{rows.filter(row => `${row.phone} ${row.reason}`.toLowerCase().includes(search.toLowerCase())).map(row => <article className="ui-item blocked-number" key={row.phone}>
+      <span><strong>{row.phone}</strong><small>{row.reason || 'No reason'}, {row.blocked ? 'blocked' : 'allowed'} {new Date(row.updated_at).toLocaleDateString('en-US')}</small></span>
+      <button type="button" className="ui-link" disabled={busy} onClick={() => void showHistory(row.phone)}>History</button>
+      <button className="ui-btn small" disabled={busy || pending !== null} type="button" onClick={() => setPending({number:row.phone,blocked:!row.blocked,note:row.reason})}>{row.blocked ? <ShieldCheck size={18} /> : <ShieldOff size={18} />}{row.blocked ? 'Unblock' : 'Block'}</button>
+    </article>)}</div>}
     {!loading && !rows.length && <p>No blocked numbers</p>}
     {historyPhone && <section aria-label="Block history"><h3>{historyPhone}</h3>{history.map((entry, index) => <p key={index}>{new Date(entry.created_at).toLocaleString()} · {entry.blocked ? 'Blocked' : 'Unblocked'} · {entry.reason}</p>)}</section>}
   </section>
