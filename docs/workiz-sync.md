@@ -1,6 +1,6 @@
 # CRM and Workiz link
 
-Status: built and tested with made-up data on branch `feat/workiz-sync`. Not released. No key exists yet.
+Status: first version (commit ebd5e73) released switched off on Dec 28, 2026. No key exists yet, so it does nothing.
 
 ## What it does
 - CRM to Workiz: every active order from today on (website, Emily, MCP, entered by hand) becomes a Workiz job with the
@@ -56,6 +56,9 @@ with ids starting `workiz:` are added to `availability_blocks`. Orders from Work
    Fix hand-made copies that don't match.
 4. `live`, then check one test order each way with the owner's own phone, including whether Workiz messages the client.
    Stop the hourly mail watch and the copying by hand.
+
+A later version of the link: the same steps. The patch script takes the installed link out of the live bundle, puts the new one in
+its place, and stops if anything else about it was changed.
 
 Undo: mode `off`, or delete the key in Workiz, or roll the Worker back to the previous version. Copies already made in
 Workiz and in the CRM stay there. The two tables may stay or be dropped with `drop table workiz_links, workiz_sync_settings`.

@@ -97,5 +97,14 @@ test('the patch stops when a live name, helper or anchor is not what it expects'
   stops(live.replace('return new Response("mcp");\n    const url2 =', 'return new Response("mcp");\n    const url3 ='), /request address renamed/)
   stops(live.replace('function json2(body2, request, env, status = 200) {', 'function json2(params) {'), /helper missing, renamed or not unique/)
   stops(live.replace('if (url2.pathname.startsWith("/api/nestwise/")) {', 'if (url2.pathname.startsWith("/api/other/")) {'), /anchor not unique/)
-  stops(readFileSync(patch(live, 'once'), 'utf8'), /already patched/)
+})
+
+test('a bundle that already has the link gets the new link in place of the old one, and nothing else changes', () => {
+  const once = readFileSync(patch(live, 'once'), 'utf8')
+  const older = once.replace('Refrigerator repair', 'Older text')
+  assert.notEqual(older, once)
+  assert.equal(readFileSync(patch(older, 'twice'), 'utf8'), once)
+  const stops = (text, reason) => assert.throws(() => patch(text, 'bad'), error => reason.test(String(error.stderr)))
+  stops(once.replace('requireOwner(user);\n        if (request.method', 'if (request.method'), /changed by hand/)
+  stops(`${once}\nvar more = 1;\n`, /not where it is expected/)
 })

@@ -5,8 +5,12 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 
 const name = 'WorkizSync20261227'
-const live = readFileSync(process.argv[2], 'utf8')
-if (live.includes(name)) throw Error('already patched')
+const title = '\n// CRM <-> Workiz link (branch feat/workiz-sync).'
+const given = readFileSync(process.argv[2], 'utf8')
+// A bundle that already has the link is taken back to the code without it first, so the new link replaces the old one.
+const installed = given.includes(name)
+if (installed && (given.split(title).length !== 2 || !given.trimEnd().endsWith('\n})();'))) throw Error('the installed link is not where it is expected')
+let live = installed ? given.slice(0, given.indexOf(title)) : given
 // Names as they are in the live bundle (read Dec 27): the reply helper is json2, because json is a different function there,
 // and the request address is url2. Full signatures, so a namesake can't be taken for the right helper.
 for (const helper of ['function getSql(env) {', 'function requireOwner(user) {', 'async function requireAuth(request, sql) {',
@@ -34,6 +38,13 @@ const hooks = [
       }
 `, 'before'],
 ]
+if (installed) {
+  for (const [, code] of hooks) {
+    if (live.split(code).length !== 2) throw Error('the installed link was changed by hand')
+    live = live.replace(code, () => '')
+  }
+  if (live.includes(name)) throw Error('the installed link has unknown parts')
+}
 for (const [anchor] of hooks) if (live.split(anchor).length !== 2) throw Error(`anchor not unique: ${anchor.trim()}`)
 let out = live
 // url2 is declared in several places, so it has to be the one between the start of fetch and the route.
@@ -63,11 +74,10 @@ const parts = files.map(file => {
 })
 for (const [, used] of hooks.map(hook => hook[1]).join('').matchAll(new RegExp(`${name}\\.(\\w+)`, 'g')))
   if (!exported.includes(used)) throw Error(`missing in the link: ${used}`)
-writeFileSync(process.argv[3], `${out}
-// CRM <-> Workiz link (branch feat/workiz-sync). Inert without WORKIZ_API_KEY and an owner-chosen mode.
+writeFileSync(process.argv[3], `${out}${title} Inert without WORKIZ_API_KEY and an owner-chosen mode.
 var ${name} = (() => {
 ${parts.join('\n')}
 return { ${exported.join(', ')} };
 })();
 `)
-console.log('ok', live.length, out.length)
+console.log(installed ? 'ok, link replaced' : 'ok, link added', live.length, out.length)
