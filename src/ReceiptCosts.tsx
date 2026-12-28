@@ -206,6 +206,10 @@ export function ReceiptCosts({ jobId, token, invoiceTotalCents, paymentsCents, f
       const result = await receiptRequest<{ receipt: ReceiptRecord }>(jobId, token, '/manual', { ...payload, attachmentId })
       if (alive.current) { acceptReceipt(result.receipt); setManual(null) }
       await refresh()
+      // Kept from the live bundle: the expense exists, so say plainly that it must not be entered twice.
+      if (payload.paidPurchase && result.receipt?.data?.nestwisePaidReference !== payload.paidPurchase.reference.trim()) {
+        throw new Error('Expense saved in CRM, but not marked paid for Nestwise. Do not enter it again.')
+      }
     })
   }
   function viewPhoto(record: ReceiptRecord) {
