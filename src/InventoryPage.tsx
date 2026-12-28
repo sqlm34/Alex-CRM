@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Camera, Minus, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Upload, X } from 'lucide-react'
-import { Sheet, shortDay } from './crmUi'
+import { Sheet } from './crmUi'
+import { shortDay } from './crmDates'
 import { callDate } from '../shared/receptionist-calendar'
 import { inventoryNumber, inventoryMoney, type InventoryPart } from '../shared/inventory'
 import { inventoryRequest } from './inventoryApi'

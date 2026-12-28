@@ -239,19 +239,19 @@ test('api client uses dedicated offline endpoints', () => {
 
 test('frontend payment modal supports offline methods and preserves retry state', () => {
   const paymentButtons = [...appSource.matchAll(/<button\b[^>]*onClick=\{openPaymentDialog\}[^>]*>/g)].map(match => match[0])
-  assert.equal(paymentButtons.length, 3)
+  assert.equal(paymentButtons.length, 1)
   for (const button of paymentButtons) {
     assert.doesNotMatch(button, /activeJob\.paid/)
     assert.match(button, /disabled=\{!detailsReady \|\| paymentBusy\}/)
   }
   assert.match(appSource, /Your previous payments will stay on this job/)
   assert.match(appSource, /const offlinePaymentMethods/)
-  assert.match(appSource, /Add offline payment/)
-  assert.match(appSource, /no Stripe fee/)
+  assert.match(appSource, /run: openPaymentDialog, waits: true/)
+  assert.match(appSource, /aria-label="Take payment"/)
   assert.match(appSource, /setPaymentIdempotencyKey\(createPaymentIdempotencyKey\(\)\)/)
   assert.match(appSource, /if \(saved\) closePaymentDialog\(\)/)
   assert.match(appSource, /Check number is required/)
-  assert.match(appSource, /paymentBusy \? 'Saving\.\.\.' : 'Save payment'/)
+  assert.match(appSource, /paymentBusy \? 'Saving\.\.\.' : paymentMethod === 'tap' \? 'Tap to Pay' : 'Save payment'/)
   assert.match(appSource, /createPortal\([\s\S]*offline-payment-modal[\s\S]*document\.body/)
 })
 
@@ -261,5 +261,5 @@ test('price book, attachments, tap to pay, and lightweight jobs remain separated
   assert.match(workerSource, /type JobListPayload = Omit<JobPayload, 'finance_items' \| 'payments' \| 'model_photo_attachments' \| 'details' \| 'job_text'>/)
   assert.match(workerSource, /select \$\{listFields\}/)
   assert.doesNotMatch(appSource, /createOfflinePayment[\s\S]{0,200}StripeTerminal\.collectPayment/)
-  assert.match(appSource, /AttachmentsScreen/)
+  assert.match(appSource, /<AttachmentsGallery/)
 })

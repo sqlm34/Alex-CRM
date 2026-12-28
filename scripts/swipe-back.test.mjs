@@ -34,7 +34,6 @@ test('swipe inside input map tabs or overlays is ignored', () => {
     'select',
     'iframe',
     '.job-tabs',
-    '.workiz-tabs',
     '.attachment-preview-backdrop',
     '.invoice-preview-backdrop',
     '.modal-backdrop',
@@ -67,8 +66,8 @@ test('swipe-back cannot double navigate', () => {
 test('swipe listeners are removed on cleanup', () => {
   const addPointerListeners = appSource.match(/document\.addEventListener\('pointer/g) || []
   const removePointerListeners = appSource.match(/document\.removeEventListener\('pointer/g) || []
-  assert.equal(addPointerListeners.length, 5)
-  assert.equal(removePointerListeners.length, 5)
+  assert.equal(addPointerListeners.length, 4)
+  assert.equal(removePointerListeners.length, 4)
   const addedTouch = appSource.match(/document\.addEventListener\('touch/g) || []
   const removedTouch = appSource.match(/document\.removeEventListener\('touch/g) || []
   assert.equal(addedTouch.length, removedTouch.length)
@@ -76,7 +75,7 @@ test('swipe listeners are removed on cleanup', () => {
 
 test('Android Back and screen Back button use the same function', () => {
   assert.match(appSource, /CapacitorApp\.addListener\('backButton'[\s\S]*handleAppBack\(\)/)
-  assert.match(appSource, /className="back-button" type="button" onClick=\{handleAppBack\}/)
+  assert.match(appSource, /aria-label="Back" onClick=\{handleAppBack\}/)
   assert.match(appSource, /onBack=\{handleAppBack\}/)
 })
 
@@ -87,5 +86,5 @@ test('Jobs Schedule Auth Logout and feedback styling remain wired', () => {
   assert.match(appSource, /page === 'dashboard'[\s\S]*<JobHistoryList/)
   assert.match(appSource, /page === 'schedule'[\s\S]*<ScheduleTimeline/)
   assert.match(cssSource, /--swipe-back-offset: 0px/)
-  assert.match(cssSource, /transform: translate\(var\(--swipe-back-offset\), var\(--pull-refresh-offset, 0px\)\)/)
+  assert.match(readFileSync(new URL('../src/redesign.css', import.meta.url), 'utf8'), /transform: translate\(var\(--swipe-back-offset\), var\(--pull-refresh-offset, 0px\)\)/)
 })

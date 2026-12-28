@@ -150,7 +150,6 @@ test('Android payment call resolves or rejects once with structured terminal res
 
 test('offline payments and fee behavior are untouched by the client integration', () => {
   assert.match(appSource, /createOfflinePayment\(id, payload, authToken\)/)
-  assert.match(appSource, /no Stripe fee/)
   assert.match(workerSource, /offline[\s\S]{0,240}processing_fee_cents/)
   assert.doesNotMatch(appSource, /2\.7|0\.027|gross[-_ ]?up/i)
   assert.doesNotMatch(apiSource, /2\.7|0\.027|gross[-_ ]?up/i)

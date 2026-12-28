@@ -46,16 +46,14 @@ test('frontend preserves legacy amount while adding expanded item fields', () =>
   assert.match(appSource, /priceBookItemId/)
 })
 
-test('Finance UI has F1 sections and keeps later stages staged', () => {
-  for (const section of ['Items', 'Payments', 'estimates', 'timesheets', 'costs']) {
-    assert.match(appSource, new RegExp(section))
-  }
-  assert.match(appSource, /Coming in next stage/)
-  assert.match(appSource, /Add offline payment/)
+test('Money shows work, payments and costs, with no empty placeholder sections', () => {
+  for (const section of ['<FinanceItemsPanel', '<h2>Payments</h2>', 'job-costs', '<ReceiptCosts']) assert.ok(appSource.includes(section), section)
+  assert.doesNotMatch(appSource, /Coming in next stage/)
+  assert.match(appSource, /'Take payment'/)
 })
 
 test('Price Book Add and Edit use one portal dialog instead of inline page flow', () => {
-  assert.match(appSource, /import \{ createPortal \} from 'react-dom'/)
+  assert.match(appSource, /import \{ createPortal, flushSync \} from 'react-dom'/)
   assert.match(appSource, /const priceBookEditorModal = priceBookDraft && typeof document !== 'undefined'[\s\S]*createPortal\(/)
   assert.match(appSource, /document\.body/)
   assert.match(appSource, /onManageCatalog=\{\(item, opener\) => openPriceBookEditor\(item \|\| emptyPriceBookDraft\(\), opener\)\}/)
@@ -85,8 +83,8 @@ test('Price Book editor keeps focus stable while typing and preserves unit price
   assert.doesNotMatch(appSource, /requestAnimationFrame\(\(\) => priceBookNameInputRef\.current\?\.focus\(\)\)[\s\S]{0,900}\}, \[closePriceBookEditor, priceBookDraft\]\)/)
   assert.match(appSource, /unitPriceInput\?: string/)
   assert.match(appSource, /unitPriceInput: centsToMoney\(item\.unitPriceCents\)\.toFixed\(2\)/)
-  assert.match(appSource, /value=\{priceBookDraft\.unitPriceInput \?\? ''\}/)
-  assert.match(appSource, /onChange=\{\(event\) => setPriceBookDraft\(\(current\) => current \? \{ \.\.\.current, unitPriceInput: event\.target\.value \} : current\)\}/)
+  assert.match(appSource, /value=\{draft\.unitPriceInput \?\? ''\}/)
+  assert.match(appSource, /onChange=\{\(?event\)? => onChange\(\{ unitPriceInput: event\.target\.value \}\)\}/)
   assert.doesNotMatch(appSource, /value=\{centsToMoney\(priceBookDraft\.unitPriceCents\) \|\| ''\}/)
   assert.match(appSource, /const unitPrice = parsePriceBookUnitPriceInput\(priceBookDraft\.unitPriceInput\)/)
   assert.match(appSource, /unit_price_cents: unitPrice\.cents/)

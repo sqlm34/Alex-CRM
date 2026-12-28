@@ -42,7 +42,7 @@ test('missing method, malformed responses and timeout fail safely', async () => 
 test('owner-only component uses existing wrapper and no payment APIs', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   const component = readFileSync(new URL('../src/StripeCapabilitiesDiagnostic.tsx', import.meta.url), 'utf8')
-  assert.match(app, /isOwner \? \(\s*<>\s*<StripeCapabilitiesDiagnostic/)
+  assert.match(app, /\{isOwner \? \([\s\S]*<StripeCapabilitiesDiagnostic[\s\S]*\) : null\}/)
   assert.match(app, /getCapabilities=\{\(\) => StripeTerminal.getCapabilities\(\)\}/)
   assert.match(component, /onClick=\{\(\) => void check\(\)\}/)
   assert.match(component, /if \(inFlight.current\) return/)

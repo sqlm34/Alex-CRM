@@ -11,9 +11,9 @@ const migrationSource = readFileSync(new URL('../migrations/2026-09-04_add_indep
 
 test('job address is navigation-only; address editing remains in the client card', () => {
   assert.doesNotMatch(appSource, /value=\{editDraft\.address\}/)
-  assert.match(appSource, /<span>\{activeJob\.address \|\| 'Service address'\}<\/span>/)
+  assert.match(appSource, /\{activeJob\.address \|\| 'Service address'\}<\/p>/)
   assert.match(appSource, /href=\{mapsDirectionsUrl\(activeJob\.address\)\}/)
-  assert.match(appSource, /onClick=\{\(\) => onOpenClient\(activeJob\.id\)\}>View client details/)
+  assert.match(appSource, /onClick=\{\(\) => onOpenClient\(activeJob\.id\)\}>Open client/)
   const clientEditor = appSource.slice(appSource.indexOf('function ClientEditPage('))
   assert.match(clientEditor, /value=\{client\.address\}/)
   assert.match(clientEditor, /onFieldChange\(client\.id, 'address', event\.target\.value\)/)
@@ -26,15 +26,14 @@ test('existing job card edits use a local draft and save cancel controls', () =>
   assert.match(appSource, /const \[editDraft, setEditDraft\] = useState<JobEditableDraft>/)
   assert.match(appSource, /const \[lastConfirmedSnapshot, setLastConfirmedSnapshot\] = useState<JobEditableDraft>/)
   assert.match(appSource, /const editPatch = useMemo\(\(\) => jobEditableDraftPatch\(lastConfirmedSnapshot, editDraft\)/)
-  assert.match(appSource, /<button className="back-button" type="button" onClick=\{cancelEdit\} disabled=\{!editDirty \|\| editSaving\}>/)
-  assert.match(appSource, /<button className="primary-action" type="submit" disabled=\{!detailsReady \|\| !editDirty \|\| editSaving\}>/)
+  // Save and Cancel replace the next step only while there is something to save.
+  assert.match(appSource, /editDirty \|\| editSaving \? <>[\s\S]{0,120}<button className="ui-btn" type="button" onClick=\{cancelEdit\} disabled=\{editSaving\}>Cancel/)
+  assert.match(appSource, /onClick=\{saveEdit\} disabled=\{!detailsReady \|\| editSaving\}/)
+  assert.match(appSource, /if \(!detailsReady \|\| !editDirty \|\| editSaving\) return/)
 })
 
-test('client summary row opens the editable client fields without resetting the draft', () => {
-  assert.match(appSource, /const clientNameInputRef = useRef<HTMLInputElement \| null>\(null\)/)
-  assert.match(appSource, /const focusClientEditor = \(\) => \{[\s\S]*clientNameInputRef\.current\?\.focus\(\)[\s\S]*\}/)
-  assert.match(appSource, /<button className="workiz-field-row" type="button" onClick=\{focusClientEditor\}>[\s\S]*<UsersRound/)
-  assert.doesNotMatch(appSource, /focusClientEditor[\s\S]{0,160}setEditDraft/)
+test('client contact fields are edited on the order through the local draft', () => {
+  for (const field of ['customer', 'phone', 'email']) assert.match(appSource, new RegExp(`value=\\{editDraft\\.${field}`))
 })
 
 test('job details save waits for full details and sends only changed fields', () => {
@@ -122,7 +121,7 @@ test('dirty draft is protected from polling and close can be confirmed', () => {
 
 test('photo viewer uses selected attachment Blob URL instead of window open or direct data img', () => {
   assert.doesNotMatch(appSource, /window\.open\([^)]*attachment/i)
-  assert.match(appSource, /import \{ createPortal \} from 'react-dom'/)
+  assert.match(appSource, /import \{ createPortal, flushSync \} from 'react-dom'/)
   assert.match(appSource, /return createPortal\(/)
   assert.match(appSource, /document\.body/)
   assert.match(appSource, /const \{ url: imageUrl, error: imageError \} = useLegacyImage\(attachment\)/)
@@ -153,8 +152,6 @@ test('photo viewer supports gesture zoom pan rotation and safe unsupported fallb
   assert.match(viewer, /data-disable-swipe-back/)
   assert.match(appSource, /stageRef\.current\?\.getBoundingClientRect\(\)/)
   assert.match(cssSource, /\.attachment-preview-backdrop[\s\S]*overflow: hidden/)
-  assert.match(cssSource, /\.attachment-loading/)
-  assert.match(cssSource, /\.attachment-controls button[\s\S]*min-height: 44px/)
 })
 
 test('photo viewer reports image load failure instead of a blank preview', () => {

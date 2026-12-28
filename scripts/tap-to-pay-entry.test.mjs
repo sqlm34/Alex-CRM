@@ -57,9 +57,9 @@ test('Tap to Pay entry stays inert until explicitly clicked and routes separatel
   const h = harness()
   assert.deepEqual(h.calls, [])
   assert.match(app, /onCollectTapToPay=\{\(id, amount\) => collectPayment\(id, amount, true\)\}/)
-  assert.equal((app.match(/onClick=\{\(\) => setTapDialogOpen\(true\)\}/g) || []).length, 2)
-  assert.match(app, /onCollect=\{amount => \{ setTapDialogOpen\(false\); onCollectTapToPay\(activeJob.id, amount\) \}\}/)
-  assert.equal((app.match(/'Add offline payment'/g) || []).length, 2)
+  // One form takes every payment. Tap to Pay leaves it before the offline checks and never reaches the offline route.
+  assert.equal((app.match(/onCollectTapToPay\(activeJob\.id/g) || []).length, 1)
+  assert.match(app, /if \(paymentMethod === 'tap'\) \{[\s\S]{0,400}onCollectTapToPay\(activeJob\.id, amountCents \/ 100\)\s*return/)
   assert.match(app, /onClick=\{openPaymentDialog\}/)
 })
 

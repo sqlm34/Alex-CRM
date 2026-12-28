@@ -26,9 +26,8 @@ test('manual navigation to Jobs still works', () => {
   assert.match(appSource, /page === 'dashboard' \? \([\s\S]*?<JobHistoryList/)
 })
 
-test('hamburger remains available', () => {
-  assert.match(appSource, /className="menu-trigger"/)
-  assert.match(appSource, /aria-label=\{menuOpen \? 'Close menu' : 'Open menu'\}/)
+test('the menu stays one tap away on phones', () => {
+  assert.match(appSource, /<BottomTabs[\s\S]{0,600}moreOpen=\{menuOpen\}/)
 })
 
 test('/booking remains separate from authenticated start page', () => {

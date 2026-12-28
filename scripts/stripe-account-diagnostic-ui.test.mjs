@@ -44,7 +44,7 @@ test('Stripe diagnostic wrapper sanitizes auth/server errors and malformed respo
 test('Stripe diagnostic panel is manual owner-only and aborts on unmount', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   const panel = readFileSync(new URL('../src/StripeAccountDiagnosticPanel.tsx', import.meta.url), 'utf8')
-  assert.match(app, /isOwner \? \(\s*<>\s*<StripeCapabilitiesDiagnostic/)
+  assert.match(app, /\{isOwner \? \([\s\S]*<StripeCapabilitiesDiagnostic[\s\S]*\) : null\}/)
   assert.match(app, /getAccountDiagnostic=\{\(signal\) => fetchStripeAccountDiagnostic\(auth.token, signal\)\}/)
   assert.match(panel, /onClick=\{\(\) => void check\(\)\}/)
   assert.match(panel, /if \(active.current\) return/)

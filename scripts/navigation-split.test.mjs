@@ -54,8 +54,8 @@ test('Polling does not remove Finance Payments or Attachments', () => {
   assert.match(appSource, /mergeJobListRows\(current, data, rowToJob, dirtyJobIdsRef\.current\)/)
 })
 
-test('Hamburger and Logout remain wired through the drawer', () => {
-  assert.match(appSource, /className="menu-trigger"/)
-  assert.match(appSource, /aria-label=\{menuOpen \? 'Close menu' : 'Open menu'\}/)
-  assert.match(appSource, /<button type="button" onClick=\{signOut\}>[\s\S]*?<LogOut size=\{16\} \/>[\s\S]*?Log out/)
+test('More opens the same menu on phones, and Log out stays in it', () => {
+  assert.match(appSource, /<BottomTabs[\s\S]{0,600}moreOpen=\{menuOpen\}/)
+  assert.match(appSource, /aria-label="Close menu"/)
+  assert.match(appSource, /<button type="button" onClick=\{signOut\}><LogOut size=\{18\} \/>Log out/)
 })

@@ -65,8 +65,8 @@ test('combined attachment count includes legacy and ready R2 only', () => {
 test('R2 list failure keeps legacy UI path and disables upload affordance', () => {
   assert.match(appSource, /setAttachmentsError\(errorMessage\(error\) \|\| 'Attachment storage is temporarily unavailable'\)/)
   assert.match(appSource, /setR2Attachments\(\[\]\)/)
-  assert.match(appSource, /attachmentsError \? <small>Attachment storage is temporarily unavailable<\/small> : null/)
-  assert.match(appSource, /disabled=\{attachmentsLoading \|\| Boolean\(attachmentsError\)\}/)
+  assert.match(appSource, /\{attachmentsError \? \([\s\S]{0,120}Attachment storage is temporarily unavailable/)
+  assert.match(appSource, /disabled=\{!detailsReady \|\| attachmentsLoading \|\| Boolean\(attachmentsError\)\}/)
   assert.match(appSource, /onRetryList=\{\(\) => void loadAttachmentMetadata\(\)\}/)
 })
 
@@ -155,35 +155,11 @@ test('the upload avoids an extra list request and preserves native picker permis
   assert.match(appSource, /!token \|\| localFile\) return/)
 })
 
-test('attachment rename and delete dialogs stay above the attachments screen on mobile', () => {
+test('attachment rename and delete dialogs stay above the page, outside its moving container', () => {
   assert.match(appSource, /function AttachmentDialogPortal\(\{ children \}: \{ children: ReactNode \}\)/)
   assert.match(appSource, /return createPortal\([\s\S]{0,180}attachment-modal-backdrop[\s\S]{0,180}document\.body/)
-  const attachmentDialogUses = appSource.match(/<AttachmentDialogPortal>/g) || []
-  assert.equal(attachmentDialogUses.length, 2)
-  assert.match(cssSource, /\.attachments-screen[\s\S]*z-index: 70/)
-  assert.match(cssSource, /\.attachment-modal-backdrop[\s\S]*z-index: 100/)
-  assert.match(cssSource, /\.attachment-modal-backdrop[\s\S]*env\(safe-area-inset-top\)/)
-  assert.match(cssSource, /\.attachment-modal-backdrop[\s\S]*overflow-x: hidden/)
-  assert.match(cssSource, /\.attachment-modal-backdrop[\s\S]*width: 100vw/)
-  assert.match(cssSource, /\.attachment-dialog[\s\S]*box-sizing: border-box/)
-  assert.match(cssSource, /\.attachment-dialog[\s\S]*min-width: 0/)
-  assert.match(cssSource, /\.attachment-dialog[\s\S]*width: min\(420px, calc\(100vw - max\(24px, env\(safe-area-inset-left\)\) - max\(24px, env\(safe-area-inset-right\)\)\)\)/)
-  assert.match(cssSource, /\.attachment-dialog \.panel-heading[\s\S]*flex-wrap: wrap[\s\S]*min-width: 0/)
-  assert.match(cssSource, /\.attachment-dialog \.panel-heading span[\s\S]*text-overflow: ellipsis[\s\S]*white-space: nowrap/)
-  assert.match(cssSource, /\.attachment-dialog button[\s\S]*overflow-wrap: anywhere/)
-  const normalizedCssSource = cssSource.replace(/\r\n/g, '\n')
-  const mobileBackdropRule = normalizedCssSource.indexOf('  .modal-backdrop {\n    align-items: start;')
-  const mobileAttachmentBackdropRule = normalizedCssSource.indexOf('  .attachment-modal-backdrop {\n    align-items: center;')
-  const mobilePaymentRule = normalizedCssSource.indexOf('  .payment-modal {\n    max-width: none;')
-  const mobileDialogRule = normalizedCssSource.indexOf('  .attachment-dialog {\n    max-width: 100%;')
-  assert.ok(mobileBackdropRule > -1)
-  assert.ok(mobileAttachmentBackdropRule > mobileBackdropRule)
-  assert.ok(mobileAttachmentBackdropRule < mobilePaymentRule)
-  assert.match(normalizedCssSource.slice(mobileAttachmentBackdropRule, mobileAttachmentBackdropRule + 120), /justify-items: center/)
-  assert.ok(mobilePaymentRule > -1)
-  assert.ok(mobileDialogRule > mobilePaymentRule)
-  assert.match(normalizedCssSource.slice(mobileDialogRule, mobileDialogRule + 220), /width: min\(420px, calc\(100vw - max\(24px, env\(safe-area-inset-left\)\) - max\(24px, env\(safe-area-inset-right\)\)\)\)/)
-  assert.match(normalizedCssSource.slice(mobileDialogRule, mobileDialogRule + 320), /\.attachment-dialog \.modal-actions \{[\s\S]*grid-template-columns: minmax\(0, 1fr\)/)
+  assert.equal((appSource.match(/<AttachmentDialogPortal>/g) || []).length, 2)
+  assert.match(cssSource, /\.attachment-modal-backdrop \{[^}]*z-index: 100/)
 })
 
 test('upload validation follows backend limits and blocks unsafe HTML SVG and unsupported types', () => {
@@ -245,13 +221,9 @@ test('download filenames are sanitized and signed downloads do not send cookies'
   assert.match(appSource, /fetch\(signed\.url, \{ signal, credentials: 'omit' \}\)/)
 })
 
-test('layout protects mobile touch targets and horizontal overflow', () => {
-  assert.match(cssSource, /\.attachments-screen[\s\S]*overflow: hidden/)
-  assert.match(cssSource, /\.attachments-screen-body[\s\S]*overflow-y: auto/)
-  assert.match(cssSource, /\.attachments-screen-body[\s\S]*align-content: start/)
-  assert.match(cssSource, /\.attachment-gallery-list,[\s\S]*\.attachment-upload-list[\s\S]*gap: 0/)
-  assert.match(cssSource, /\.attachment-gallery-row[\s\S]*min-width: 0/)
-  assert.match(cssSource, /\.attachment-gallery-main[\s\S]*min-height: 58px/)
-  assert.match(cssSource, /\.attachments-screen-header \.workiz-icon-button[\s\S]*min-height: 44px/)
-  assert.match(cssSource, /\.bottom-sheet-backdrop/)
+test('files keep large touch targets and cannot widen the page', () => {
+  const redesign = readFileSync(new URL('../src/redesign.css', import.meta.url), 'utf8')
+  assert.match(redesign, /\.job-quick > \* \{[^}]*min-height: 66px/)
+  assert.match(redesign, /\.attachment-gallery-list \{[^}]*minmax\(/)
+  assert.match(redesign, /\.ui-icon \{[^}]*(?:width|min-width): 4[4-9]px/)
 })

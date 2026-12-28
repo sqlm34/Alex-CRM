@@ -58,5 +58,6 @@ test('opening Finance does not seed or save blank items; Due uses server-based B
   assert.match(app, /activeJob.invoice > 0 \? defaultFinanceItems\(activeJob.invoice\) : \[\]/)
   assert.match(app, /return invoice > 0 \? defaultFinanceItems\(invoice\) : \[\]/)
   assert.match(app, /due: financeSummary.balanceCents/)
-  assert.match(panel, /<dt>Due<\/dt><dd>\{money\(props.summary.due\)\}/)
+  assert.match(app, /const balance = centsToMoney\(financeSummary\.balanceCents\)/)
+  assert.match(app, /formatMoney\(paidInFull \? paidTotal : balance\)/)
 })

@@ -1,4 +1,5 @@
-import { BottomTabs, Sheet, WeekStrip, closeTopSheet, dayHeading, plainWindows, shortDay, useMedia } from './crmUi'
+import { BottomTabs, Sheet, WeekStrip, closeTopSheet, useMedia } from './crmUi'
+import { dayHeading, plainWindows, shortDay } from './crmDates'
 import { paymentReview } from './paymentReview'
 import { Autocomplete, useJsApiLoader } from '@react-google-maps/api'
 import { NestwiseSync } from './NestwiseSync'
