@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
 import { configuredApiUrl } from './api'
+import { Sheet } from './crmUi'
 
 type Recording = { available: boolean; url?: string; reason?: string }
 
@@ -28,35 +27,25 @@ async function fetchJobCallRecording(jobId: string, token: string, signal: Abort
 }
 
 export function JobCallRecording({ jobId, token, onClose }: { jobId: string; token: string; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const audio = useRef<HTMLAudioElement>(null)
   const [recording, setRecording] = useState<Recording | null>(null)
   const [playbackFailed, setPlaybackFailed] = useState(false)
   useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
     const controller = new AbortController()
     fetchJobCallRecording(jobId, token, controller.signal)
       .then(result => { if (!controller.signal.aborted) setRecording(result) })
       .catch(() => { if (!controller.signal.aborted) setRecording({ available: false, reason: 'Could not load the recording. Try again.' }) })
-    return () => { controller.abort(); element?.close() }
+    return () => controller.abort()
   }, [jobId, token])
   useEffect(() => {
     const element = audio.current
     element?.play().catch(() => undefined)
     return () => element?.pause()
   }, [recording?.url])
-  return createPortal(
-    <dialog ref={dialog} className="client-jobs-dialog" aria-labelledby="job-call-recording-title" data-disable-swipe-back onCancel={event => { event.preventDefault(); onClose() }}>
-      <div className="panel-heading">
-        <h3 id="job-call-recording-title">AI call recording</h3>
-        <button type="button" className="client-jobs-close" aria-label="Close recording" onClick={onClose}><X size={22} /></button>
-      </div>
-      {recording?.url ? <>
-        <audio ref={audio} controls src={recording.url} aria-label="AI call audio" style={{ width: '100%' }} onError={() => setPlaybackFailed(true)} />
-        {playbackFailed ? <p role="status">The audio could not be played. Close and reopen to try again.</p> : null}
-      </> : <p role="status">{recording ? recording.reason : 'Loading recording…'}</p>}
-    </dialog>,
-    document.body,
-  )
+  return <Sheet title="Booking call" note="The client and Emily" onClose={onClose}>
+    {recording?.url ? <>
+      <audio ref={audio} controls src={recording.url} aria-label="AI call audio" style={{ width: '100%' }} onError={() => setPlaybackFailed(true)} />
+      {playbackFailed ? <p role="status">The audio could not be played. Close and reopen to try again.</p> : null}
+    </> : <p role="status">{recording ? recording.reason : 'Loading recording...'}</p>}
+  </Sheet>
 }

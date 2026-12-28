@@ -1,8 +1,8 @@
-.inventory-page { max-width: 816px; padding: max(14px, env(safe-area-inset-top)) 16px 28px; display: grid; gap: 12px; }
+.inventory-page { max-width: 816px; padding: max(14px, env(safe-area-inset-top)) 16px 28px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .inventory-page .ui-icon.on { background: var(--navy); color: #fff; }
 .inventory-page > [role=status] { color: var(--soft); }
 .inventory-dialog .inventory-invoice > .inventory-scan { display: none; }
-.inventory-scan > :last-child { flex: 0 0 56px; padding: 0; }
+.inventory-invoice .inventory-scan > :last-child { flex: 0 0 56px; padding: 0; }
 .inventory-photo { width: 52px; height: 52px; object-fit: contain; border-radius: 10px; background: #fff; flex: none; }
 .inventory-part > svg { width: 52px; height: 52px; padding: 12px; border-radius: 10px; background: var(--bluebg); color: var(--blueink); }
 .inventory-part[aria-pressed=true] { background: var(--bluebg); }
@@ -12,6 +12,8 @@
 .inventory-invoice fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px 14px; background: #fff; }
 .inventory-invoice legend, .inventory-purchase legend { font-weight: 700; padding: 6px 0; }
 .inventory-purchase { display: grid; gap: 12px; }
+.inventory-dialog form.inventory-part-form, .inventory-purchase { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+.inventory-part-form > :is(:first-child, :nth-child(n + 6)), .inventory-purchase > :is(legend, .inventory-supplier, output, :nth-child(n + 7)) { grid-column: 1 / -1; }
 .inventory-purchase output { font-weight: 600; }
 .crm-ui .inventory-review-check { display: flex; align-items: center; gap: 11px; min-height: 44px; font-weight: 500; font-size: 15px; color: var(--ink); }
 .inventory-dialog { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0 16px max(24px, env(safe-area-inset-bottom)); border: 0; background: var(--paper); color: var(--ink); overflow-y: auto; font-family: var(--alex-font); }

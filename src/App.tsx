@@ -1,4 +1,4 @@
-import { BottomTabs, Sheet, WeekStrip, closeTopSheet, dayHeading, useMedia } from './crmUi'
+import { BottomTabs, Sheet, WeekStrip, closeTopSheet, dayHeading, plainWindows, shortDay, useMedia } from './crmUi'
 import { paymentReview } from './paymentReview'
 import { Autocomplete, useJsApiLoader } from '@react-google-maps/api'
 import { NestwiseSync } from './NestwiseSync'
@@ -460,7 +460,7 @@ type JobHistoryFilter = 'all' | 'complete' | 'canceled'
 
 const jobHistoryFilters = [
   { status: 'complete', label: 'Done' },
-  { status: 'canceled', label: 'Cancelled' },
+  { status: 'canceled', label: 'Canceled' },
 ] as const
 
 function App() {
@@ -817,6 +817,7 @@ function App() {
         setPriceBookError(errorMessage(error))
       })
       .finally(() => {
+        window.clearTimeout(loadingTimeout)
         if (!controller.signal.aborted) setPriceBookLoading(false)
       })
 
@@ -2406,7 +2407,7 @@ function App() {
                 onEnableBluetooth={enableTapToPayBluetooth}
                 onFinanceItemsChange={updateFinanceItems}
                 onCreateInvoice={createInvoice}
-                onSendInvoice={sendInvoice}
+                onSendInvoice={id => { const job = jobs.find(current => current.id === id); if (job) askToSendInvoice(job) }}
                 onSaveJobDetails={saveJobDetails}
                 onScheduleChange={updateJobSchedule}
                 onRetryDetails={loadJobDetails}
@@ -3850,7 +3851,7 @@ function OwnerCabinet({
                       {user.phone ? <span>{user.phone}</span> : null}
                     </div>
                     <div className="owner-user-actions">
-                      {user.role==='owner'?<span className="ui-tag">Default technician</span>:<button className="ui-link danger" type="button" disabled={busy} onClick={()=>setRemoving(user)}><Trash2 size={18}/>Remove</button>}
+                      {user.role==='owner'?<span className="ui-tag">Default technician</span>:null}
                       {pendingApproval ? <span className="ui-tag warn">Waiting</span> : null}
                       {user.role === 'technician' && user.now_online ? (
                         <span className="ui-tag complete">Online</span>
@@ -3860,6 +3861,7 @@ function OwnerCabinet({
                           Approve
                         </button>
                       ) : null}
+                      {user.role==='owner'?null:<button className="ui-icon danger" type="button" aria-label={`Remove ${user.name||user.email}`} title="Remove" disabled={busy} onClick={()=>setRemoving(user)}><Trash2 size={20}/></button>}
                     </div>
                   </article>
                 )
@@ -4138,7 +4140,7 @@ function JobDetails({
   const attachmentCount = activeAttachmentCount(attachments, r2Attachments)
   const r2ReadyAttachments = combinedAttachments.filter((attachment) => attachment.source === 'r2')
   const assignedTechnicianName = activeJob.technicianName || activeJob.technicianEmail || 'Unassigned'
-  const scheduleLine = formatJobScheduleLine(activeJob.date, activeJob.window)
+  const scheduleLine = [shortDay(normalizeBookingDateValue(activeJob.date), formatLocalDate()), plainWindows(normalizeServiceWindowValue(activeJob.window))].filter(Boolean).join(', ')
   const scheduleDirty = scheduleDate !== activeJob.date || scheduleWindow !== activeJob.window
   const detailsReady = canUseJobDetails(activeJob)
   const priceBookDraftId = priceBookDraft?.id ?? ''
@@ -4709,6 +4711,8 @@ function JobDetails({
     editFormRef.current?.requestSubmit()
   }
 
+  const paidInFull = total > 0 && balance <= 0
+
   type NextStep = { label: string; icon: ReactNode; run: () => void; waits?: boolean }
   const takePaymentStep: NextStep = { label: `Take payment ${formatMoney(balance)}`, icon: <Banknote size={20} />, run: openPaymentDialog, waits: true }
   const finishStep: NextStep = { label: 'Finish job', icon: <Check size={20} />, run: () => onStatusChange(activeJob.id, 'complete') }
@@ -4723,7 +4727,7 @@ function JobDetails({
             ? [finishStep]
             : [{ ...finishStep, label: 'Finish' }, { label: 'Add work and parts', icon: <Plus size={20} />, run: () => { setTab('finance'); setAddWorkRequested(true) }, waits: true }]
           : [
-              { label: 'Ask for a review', icon: <Star size={20} />, run: () => customerMessage.prepare('review', activeJob), waits: true },
+              { label: 'Review', icon: <Star size={20} />, run: () => customerMessage.prepare('review', activeJob), waits: true },
               { label: 'Send invoice', icon: <Send size={20} />, run: () => setInvoicePreviewOpen(true), waits: true },
             ]
 
@@ -4796,7 +4800,7 @@ function JobDetails({
         <div className={`empty-state compact ${activeJob.detailsError ? 'error-state' : ''}`} role="status">
           <strong>{activeJob.detailsError ? 'Full job details did not load' : 'Loading full job details...'}</strong>
           <span>
-            {activeJob.detailsError || 'Payments, invoice items, and attachments will unlock after loading.'}
+            {activeJob.detailsError}
           </span>
           {activeJob.detailsError ? (
             <button className="secondary-action" type="button" onClick={() => onRetryDetails(activeJob.id)}>
@@ -4944,17 +4948,17 @@ function JobDetails({
         <div className="job-money">
           <div className="money-due">
             <div>
-              <strong>{formatMoney(balance)}</strong>
-              <span>{balance > 0 ? 'to collect' : total > 0 ? `Paid in full${latestPayment ? `, ${formatPaymentDate(latestPayment.createdAt)}` : ''}` : 'Nothing added yet'}</span>
+              <strong>{formatMoney(paidInFull ? paidTotal : balance)}</strong>
+              <span>{balance > 0 ? 'to collect' : paidInFull ? `Paid in full${latestPayment ? `, ${formatPaymentDate(latestPayment.createdAt)}` : ''}` : 'Nothing added yet'}</span>
             </div>
-            <span>{formatMoney(paidTotal)} paid<br />of {formatMoney(total)}</span>
+            {paidInFull ? null : <span>{formatMoney(paidTotal)} paid<br />of {formatMoney(total)}</span>}
           </div>
           <div className="ui-meter" aria-hidden="true"><i style={{ width: `${total > 0 ? Math.min(100, Math.max(0, paidTotal / total * 100)) : 0}%` }} /></div>
           <div className="ui-row">
-            <button className="ui-btn" type="button" onClick={openPaymentDialog} disabled={!detailsReady || paymentBusy}>
+            {paidInFull ? null : <button className="ui-btn" type="button" onClick={openPaymentDialog} disabled={!detailsReady || paymentBusy}>
               <Banknote size={20} />
               {paymentBusy ? 'Processing payment' : 'Take payment'}
-            </button>
+            </button>}
             <button className="ui-btn" type="button" onClick={() => setInvoicePreviewOpen(true)} disabled={!detailsReady}>
               <ReceiptText size={20} />
               Invoice
@@ -5986,7 +5990,7 @@ function TimeOffDialog({
           <span>All day</span>
         </label>
         {!allDay ? (
-          <VisitWindows value={windows.join('; ')} onChange={value => setWindows(parseServiceWindows(value))} />
+          <VisitWindows several value={windows.join('; ')} onChange={value => setWindows(parseServiceWindows(value))} />
         ) : null}
         <label>
           Reason
@@ -5997,8 +6001,8 @@ function TimeOffDialog({
             {blocks.slice(0, 12).map((block) => (
               <article key={block.id}>
                 <span>
-                  <strong>{formatDisplayDate(block.blocked_date)}</strong>
-                  <small>{block.all_day ? 'All day' : formatBookingWindow(block.service_window || '')}</small>
+                  <strong>{shortDay(block.blocked_date, formatLocalDate())}</strong>
+                  <small>{block.all_day ? 'All day' : plainWindows(normalizeServiceWindowValue(block.service_window || ''))}</small>
                 </span>
                 <button type="button" aria-label="Delete time off" onClick={() => onDelete(block.id)}>
                   <Trash2 size={16} />
@@ -6133,7 +6137,7 @@ export function ScheduleTimeline({
                   return (
                     <button type="button" className="schedule-time-off" key={`time-off:${block.id}`} onClick={onOpenTimeOff}>
                       <CalendarOff size={22} aria-hidden="true" />
-                      <span><strong>Time off</strong><small>{block.all_day ? 'All day' : formatBookingWindow(block.service_window || '')}{block.reason && block.reason !== 'Time off' ? `. ${block.reason}` : ''}</small></span>
+                      <span><strong>Time off</strong><small>{block.all_day ? 'All day' : plainWindows(normalizeServiceWindowValue(block.service_window || ''))}{block.reason && block.reason !== 'Time off' ? `. ${block.reason}` : ''}</small></span>
                     </button>
                   )
                 }
@@ -6278,7 +6282,8 @@ function JobHistoryList({
               <span>
                 <strong>{job.appliance || 'Appliance repair'}</strong>
                 <small>{job.customer}, {shortAddress(job.address)}</small>
-                <small>#{orderNumbers.get(job.id) || formatOrderNumber(1)}, {formatDisplayDate(job.date)}, {jobSourceLabel(job)}, {scheduleTechnicianLabel(job)}</small>
+                <small>{shortDay(normalizeBookingDateValue(job.date), formatLocalDate())}, #{orderNumbers.get(job.id) || formatOrderNumber(1)}</small>
+                <small>{jobSourceLabel(job)}, {scheduleTechnicianLabel(job)}</small>
               </span>
               <span className="history-card-state">
                 <b>{job.invoice > 0 ? formatMoney(job.invoice) : ''}</b>
@@ -6646,7 +6651,7 @@ function bookingDateToBusinessDate(value: string) {
 function scheduleTechnicianLabel(job: Job) {
   if (job.technicianName) return job.technicianName
   if (job.technicianEmail) return job.technicianEmail
-  return 'unassigned'
+  return 'No technician'
 }
 
 function createOrderNumbers(jobs: Job[]) {
@@ -7744,13 +7749,14 @@ async function deleteJob(id: string, authToken?: string, orderNumber?: string) {
 }
 
 // One tap for the usual arrival windows; the clock below covers any other time.
-function VisitWindows({ value, onChange, disabled = false }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
+/** `several` keeps every tapped time. Without it a tap moves the visit, and Add time gives it a second window. */
+function VisitWindows({ value, onChange, disabled = false, several = false }: { value: string; onChange: (value: string) => void; disabled?: boolean; several?: boolean }) {
   const selected = parseServiceWindows(value)
   return <div className="visit-windows">
     <div className="ui-chips" role="group" aria-label="Usual arrival times">{bookingWindows.map(window => {
       const on = selected.includes(window)
       return <button key={window} type="button" disabled={disabled || (!on && selected.length >= 8)} aria-pressed={on} onClick={() => {
-        const next = on ? selected.filter(item => item !== window) : [...selected, window]
+        const next = on ? (selected.length > 1 || several ? selected.filter(item => item !== window) : selected) : selected.length > 1 || several ? [...selected, window] : [window]
         onChange(parseServiceWindows(next.join('; ')).join('; '))
       }}>{window.replaceAll(':00', '').replace(/^(\d+) ([AP]M) - (\d+) \2$/, '$1 - $3 $2')}</button>
     })}</div>
@@ -7857,7 +7863,7 @@ function ClientsPage({
       {visibleDrafts.length ? <>
         <h2>Not scheduled yet</h2>
         <div className="ui-items">{visibleDrafts.map(draft => <button className="ui-item client-draft-card" key={draft.id} type="button" onClick={() => onResumeDraft(draft)}>
-          <span><strong>{draft.customer}</strong><small>{draft.phone}</small><small>{draft.appliance}, {draft.date} {draft.window}</small><small>{draft.address}</small></span>
+          <span><strong>{draft.customer}</strong><small>{draft.phone}</small><small>{draft.appliance}</small><small>{shortDay(normalizeBookingDateValue(draft.date), formatLocalDate())}, {plainWindows(normalizeServiceWindowValue(draft.window))}</small><small>{draft.address}</small></span>
           <span className="ui-tag warn">Draft</span>
         </button>)}</div>
         <h2>Clients</h2>
@@ -7911,7 +7917,7 @@ function ClientEditPage({
 
       <h2>Orders</h2>
       <div className="ui-items client-jobs-list">{relatedJobs.map(job => <button type="button" className="ui-item client-order-card" key={job.id} onClick={() => onOpenJob(job.id)}>
-        <span><strong>{job.appliance || 'Appliance repair'}</strong><small>#{orderNumbers.get(job.id) || job.id}, {formatDisplayDate(job.date)}</small></span>
+        <span><strong>{job.appliance || 'Appliance repair'}</strong><small>{shortDay(normalizeBookingDateValue(job.date), formatLocalDate())}, #{orderNumbers.get(job.id) || job.id}</small></span>
         <span className={`ui-tag ${job.status}`}>{statusLabels[job.status]}</span>
       </button>)}</div>
 

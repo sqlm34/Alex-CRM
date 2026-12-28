@@ -90,6 +90,13 @@ export const dayHeading = (value: string, today: string) => {
   const name = value === today ? 'Today' : value === addDays(today, 1) ? 'Tomorrow' : dayText(value, { weekday: 'long' })
   return { name, date: dayText(value, value.slice(0, 4) === today.slice(0, 4) ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' }) }
 }
+/** "Today", "Tomorrow", "Sat, Dec 26", and the year only when it is not this one. */
+export const shortDay = (value: string, today: string) => {
+  const heading = dayHeading(value, today)
+  return !heading.date || value === today || heading.name === 'Tomorrow' ? heading.name : `${dayText(value, { weekday: 'short' })}, ${heading.date}`
+}
+/** "9:00 AM - 11:00 AM; 1:00 PM - 3:00 PM" reads "9 AM to 11 AM, 1 PM to 3 PM". */
+export const plainWindows = (value: string) => value.split(';').map(part => part.trim().replaceAll(':00', '').replace(' - ', ' to ')).filter(Boolean).join(', ')
 
 export function WeekStrip({ day, today, visits, closed, onChoose }: {
   day: string

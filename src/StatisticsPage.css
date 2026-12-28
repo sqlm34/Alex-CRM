@@ -10,11 +10,10 @@
 .statistics-card h2 { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-variant-numeric: tabular-nums; }
 .statistics-flow { display: grid; gap: 9px; margin: 4px 0 10px; }
 .statistics-flow > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 15px; }
-.statistics-flow dd { display: flex; align-items: center; gap: 10px; }
-.statistics-flow dd::before { content: ''; order: 1; flex: 1; }
-.statistics-flow i { display: block; min-width: 2px; height: 12px; border-radius: 0 4px 4px 0; background: #8fb4de; flex-shrink: 1; }
+.statistics-flow dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.statistics-flow i { display: block; min-width: 2px; height: 12px; border-radius: 0 4px 4px 0; background: #8fb4de; }
 .statistics-flow .kept i { background: var(--sun); }
-.statistics-flow b { order: 2; flex: none; font-variant-numeric: tabular-nums; }
+.statistics-flow b { min-width: 82px; text-align: right; font-variant-numeric: tabular-nums; }
 .statistics-toggle svg { transition: transform .16s; }
 .statistics-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
 .statistics-card summary { min-height: 46px; display: flex; align-items: center; color: var(--blue); font-weight: 600; font-size: 15px; cursor: pointer; }

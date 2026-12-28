@@ -47,6 +47,7 @@ html.crm-ui [role=alert] { color: var(--red); overflow-wrap: anywhere; }
 .ui-icon:hover { background: #11233d0f; }
 .ui-link { color: var(--blue); font-weight: 600; font-size: 15px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .ui-link.danger { color: var(--red); }
+.ui-icon.danger { color: var(--red); }
 .ui-btn, .crm-ui :is(.primary-action, .secondary-action, .back-button) {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 16px; border-radius: 11px;
   border: 1px solid var(--line2); background: #fff; color: var(--ink); font-weight: 600; font-size: 15px; line-height: 1.2; text-align: center; text-decoration: none;
@@ -108,6 +109,7 @@ button.ui-line:hover { background: #faf9f6; }
 .status-dot { width: 11px; height: 11px; margin: 0 5px; border-radius: 50%; background: var(--line2); }
 .status-dot:is(.new, .scheduled) { background: var(--blue); }
 .status-dot.in_progress { background: var(--sun); }
+.status-dot.canceled { background: #a5abb4; }
 .status-dot.complete { background: var(--green); }
 .crm-ui .empty-state { display: grid; gap: 6px; justify-items: center; padding: 34px 12px; text-align: center; color: var(--soft); }
 .crm-ui .empty-state strong { color: var(--ink); font-weight: 600; }
@@ -248,6 +250,7 @@ button.ui-line:hover { background: #faf9f6; }
 /* Clients, new job, settings */
 .clients-page { display: grid; gap: 12px; }
 .client-search-row { display: flex; gap: 8px; align-items: flex-start; }
+.client-search-row .parts-voice:has(.parts-voice-unavailable) { display: none; }
 .clients-page h2 { margin-bottom: -8px; }
 .client-edit-page h1, .new-job-page h1, .owner-page h1 { overflow-wrap: anywhere; }
 .client-address { color: var(--soft); margin-top: 6px; }
@@ -261,6 +264,8 @@ button.ui-line:hover { background: #faf9f6; }
 .customer-search-results strong { display: block; font-weight: 600; color: var(--ink); }
 .customer-search-results :is(span, small) { display: block; font-size: 14px; color: var(--soft); }
 .job-conflict-notice { margin-top: 16px; padding: 14px; border-radius: 14px; background: var(--amberbg); color: var(--amber); display: grid; gap: 12px; }
+.new-job-page.new-job-page { padding-bottom: 0; }
+.new-job-page .job-next { background: var(--ground); }
 .new-job-page .job-form { display: flex; flex-direction: column; min-height: calc(100svh - 90px); }
 .visit-windows { margin-top: 12px; display: grid; gap: 10px; }
 .account-card { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-top: 14px; }
@@ -314,9 +319,9 @@ button.ui-line:hover { background: #faf9f6; }
 /* Sheets and dialogs */
 .ui-sheet { width: 100%; max-width: none; max-height: none; height: 100%; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font-family: var(--alex-font); }
 .ui-sheet[open] { display: flex; align-items: flex-end; justify-content: center; }
-.ui-sheet::backdrop, .client-jobs-dialog::backdrop { background: #0e1b2e8c; }
+.ui-sheet::backdrop { background: #0e1b2e8c; }
 .ui-sheet > section { width: 100%; max-height: 92%; background: #fff; border-radius: 20px 20px 0 0; display: flex; flex-direction: column; }
-.ui-sheet header, .crm-ui .payment-modal .panel-heading, .client-jobs-dialog .panel-heading, .invoice-preview-top { display: flex; align-items: center; gap: 8px; padding: 12px 8px 4px 18px; }
+.ui-sheet header, .crm-ui .payment-modal .panel-heading, .invoice-preview-top { display: flex; align-items: center; gap: 8px; padding: 12px 8px 4px 18px; }
 .ui-sheet header h2, .invoice-preview-top h2 { flex: 1; font-size: 20px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; min-width: 0; }
 .ui-sheet header small, .invoice-preview-top small { display: block; font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--soft); }
 .ui-sheet-body { overflow-y: auto; padding: 4px 18px max(18px, env(safe-area-inset-bottom)); }
@@ -338,6 +343,7 @@ button.ui-line:hover { background: #faf9f6; }
 .crm-ui .modal-actions .primary-action { flex: 2; }
 .tap-payment-summary { display: none; }
 .payment-amount { min-height: 60px !important; font-size: 28px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums; }
+.payment-amount::placeholder { font-size: 17px; font-weight: 500; }
 .crm-ui .payment-item-options { display: grid; }
 .payment-item-options legend { font-size: 14px; font-weight: 600; color: var(--soft); padding: 0 0 4px; }
 .payment-item-options label { display: flex; align-items: center; gap: 11px; min-height: 46px; font-weight: 500; font-size: 15px; color: var(--ink); }
@@ -350,10 +356,6 @@ button.ui-line:hover { background: #faf9f6; }
 .time-off-list strong { font-weight: 600; }
 .time-off-list small { color: var(--soft); font-size: 14px; }
 .time-off-list button { width: 44px; height: 44px; display: grid; place-items: center; }
-.client-jobs-dialog { width: min(460px, calc(100% - 24px)); border: 0; border-radius: 18px; padding: 0 0 18px; color: var(--ink); font-family: var(--alex-font); }
-.client-jobs-dialog h3 { flex: 1; font-size: 20px; }
-.client-jobs-dialog > :not(.panel-heading) { margin: 8px 18px 0; width: calc(100% - 36px) !important; }
-.client-jobs-close { width: 44px; height: 44px; display: grid; place-items: center; }
 .crm-ui .invoice-preview-backdrop { position: fixed; inset: 0; z-index: 70; background: #0e1b2e8c; display: flex; align-items: flex-end; justify-content: center; padding: 0; overflow: hidden; }
 .crm-ui .invoice-preview { width: 100%; max-width: 760px; max-height: 94%; background: #fff; border-radius: 20px 20px 0 0; display: flex; flex-direction: column; padding: 0; margin: 0; box-shadow: none; overflow: hidden; }
 .crm-ui .invoice-preview .invoice-sheet { overflow-y: auto; flex: 1; min-height: 0; margin: 0; padding: 8px 18px 24px; box-shadow: none; border: 0; }
@@ -461,14 +463,17 @@ button.ui-line:hover { background: #faf9f6; }
 .crm-ui .receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .crm-ui .receipt-list .receipt-actions .secondary-action, .crm-ui .inventory-job .receipt-actions .secondary-action { min-height: 40px; padding: 0 12px; font-size: 14px; }
 .crm-ui .receipt-review { margin: 12px 0; padding: 14px; border: 1px solid var(--line2); border-radius: 14px; background: #faf9f6; }
+.crm-ui .receipt-review :is(.primary-action, .secondary-action) { min-height: 46px; padding: 0 14px; font-size: 15px; }
+.attachment-loading:not(.inline) { margin: auto; }
 .crm-ui .receipt-review h4 { font-size: 17px; margin-bottom: 8px; }
 .crm-ui .receipt-costs label { font-size: 14px; font-weight: 600; color: var(--soft); }
 .crm-ui .receipt-costs input:not([type=checkbox]), .crm-ui .receipt-costs select { min-height: 48px; padding: 11px 13px; border: 1px solid var(--line2); border-radius: 11px; font-size: 16px; font-weight: 500; }
 .crm-ui .receipt-check { display: flex; align-items: center; gap: 11px; color: var(--ink); font-weight: 500; }
 
 /* Older dialogs keep their layout and take the new colours and type. */
+.crm-ui .fi-items { padding-inline: 0; border: 0; }
 .crm-ui .fi-overlay { background: #0e1b2e8c; padding: 0; }
-.crm-ui .fi-dialog { color: var(--ink); border-radius: 0; box-shadow: none; }
+.crm-ui .fi-dialog { color: var(--ink); height: 100%; border-radius: 0; box-shadow: none; }
 .crm-ui .fi-header { background: #fff; border-color: var(--line); }
 .crm-ui .fi-header h3 { font-size: 20px; color: var(--ink); }
 .crm-ui .fi-header button { color: var(--ink); font-weight: 600; }
@@ -540,4 +545,4 @@ button.ui-line:hover { background: #faf9f6; }
 .crm-ui .expense-calculator-keys button.operation { background: var(--navy); color: #fff; }
 .crm-ui .expense-calculator-keys button.selected { background: var(--sun); color: var(--navy3); }
 .crm-ui .expense-calculator button:active { filter: brightness(.94); }
-@media (min-width: 861px) { .crm-ui .fi-overlay { padding: 24px; } .crm-ui .fi-dialog { border-radius: 18px; } }
+@media (min-width: 861px) { .crm-ui .fi-overlay { padding: 24px; } .crm-ui .fi-dialog { height: min(760px, 100%); border-radius: 18px; } }

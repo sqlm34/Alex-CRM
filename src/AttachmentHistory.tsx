@@ -31,7 +31,7 @@ export function AttachmentHistory({ jobId, token, onOpen }: {
     {error ? <><p role="alert">{error}</p><button type="button" className="secondary-action" onClick={() => setAttempt(value => value + 1)}>Retry</button></> : !loaded ? <p role="status">Loading history...</p> : files.map(file => (
       <article className="ui-line" key={file.id}>
         <FileImage size={22} aria-hidden="true" />
-        <span>{file.display_name || file.original_filename}<small>Hidden {file.hidden_at ? new Date(file.hidden_at).toLocaleString('en-US') : ''}</small></span>
+        <span>{file.display_name || file.original_filename}<small>Hidden {file.hidden_at ? new Date(file.hidden_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : ''}</small></span>
         <button type="button" className="ui-link" onClick={() => onOpen(file)}>View</button>
       </article>
     ))}
