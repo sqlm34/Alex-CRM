@@ -260,6 +260,22 @@ test('a new time or a cancellation in the CRM follows to Workiz', async () => {
   assert.equal(state.jobs[0].status, 'Submitted'); assert.equal(state.jobs.length, 1)
 })
 
+test('visits copied by hand before the link follow a move, several moves and a cancellation made in the CRM', async () => {
+  const sql = await database(); const state = fakeWorkiz([booked('JOB-H', '2026-12-29', '09:00', '11:00', { clientInfo: { firstName: 'Test', lastName: 'Person', primaryPhone: '3175550101' } })])
+  const { run, alerts } = await live(sql, state)
+  await order(sql, 'J-1'); assert.equal((await run()).matched, 1)
+  const move = async (date, window) => { await sql.query('update jobs set service_date=$1, service_window=$2 where id=$3', [date, window, 'J-1']); return run() }
+  assert.equal((await move('2026-12-30', '1:00 PM - 3:00 PM')).moved, 1)
+  assert.deepEqual([state.jobs[0].date, state.jobs[0].endDate], ['2026-12-30 13:00:00', '2026-12-30 15:00:00'])
+  await move('2026-12-30', '3:00 PM - 5:00 PM'); await move('2027-01-05', '9:00 AM - 11:00 AM')
+  assert.deepEqual([state.jobs[0].date, state.jobs[0].endDate], ['2027-01-05 09:00:00', '2027-01-05 11:00:00'])
+  assert.equal(state.jobs.length, 1); assert.deepEqual(await blocks(sql), [], 'the old time is free again'); assert.equal(alerts.length, 0)
+  await settled(sql); await run()
+  assert.equal((await crmOrders(sql))[0].date, '2027-01-05', 'nothing moves it back')
+  await sql.query("update jobs set status='canceled' where id='J-1'"); await run()
+  assert.equal(state.jobs[0].status, 'Canceled')
+})
+
 test('completing an order changes nothing; deleting it cancels only the copy made by the link', async () => {
   const sql = await database(); const state = fakeWorkiz([online('JOB-H', '2026-12-30', '09:00', '11:00', { clientInfo: { primaryPhone: '3175550102' } })])
   const { run } = await live(sql, state)
