@@ -53,7 +53,7 @@ test('job details save is confirmed by PATCH then fresh GET before clearing dirt
   assert.match(appSource, /return syncJobPatch\(id, patch, authToken\)[\s\S]*confirmedRow = await fetchJobFromApi\(id, authToken\)/)
   assert.match(appSource, /const mismatches = unconfirmedJobEditableFields\(savedJob, patch\)/)
   assert.match(appSource, /throw new Error\(`Server did not confirm saved fields: \$\{mismatches\.join\(', '\)\}`\)/)
-  assert.match(appSource, /dirtyJobIdsRef\.current\.delete\(id\)[\s\S]*setJobs\(\(current\) => current\.map\(\(job\) => \(job\.id === id \? savedJob : job\)\)\)/)
+  assert.match(appSource, /dirtyJobIdsRef\.current\.delete\(id\)[\s\S]*setJobs\(\(current\) => current\.map\(\(job\) => \(job\.id === id \? keepTechnician\(savedJob, job\) : job\)\)\)/)
   assert.match(appSource, /return \{ job: savedJob, snapshot: jobEditableDraft\(savedJob\) \}/)
   assert.match(appSource, /setLastConfirmedSnapshot\(saved\.snapshot\)[\s\S]*setEditDraft\(saved\.snapshot\)/)
 })

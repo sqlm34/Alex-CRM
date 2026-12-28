@@ -258,6 +258,7 @@ button.ui-line:hover { background: #faf9f6; }
 .client-edit-panel { display: grid; gap: 12px; }
 .customer-search { position: relative; }
 .customer-search label { margin-top: 12px; }
+.customer-search label > div { margin-top: 5px; }
 .customer-search-results { position: absolute; z-index: 6; left: 0; right: 0; top: calc(100% + 4px); max-height: 280px; overflow-y: auto; background: #fff; border: 1px solid var(--line2); border-radius: 12px; box-shadow: 0 14px 34px #11233d2e; padding: 0; margin: 0; }
 .customer-search-results button { display: block; width: 100%; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: #fff; }
 .customer-search-results button:hover, .customer-search-results button:focus { background: var(--bluebg); }
@@ -402,7 +403,7 @@ button.ui-line:hover { background: #faf9f6; }
   .sidebar-head h2, .menu-close, .menu-backdrop, .side-nav small { display: none; }
   .side-new { width: 100%; }
   .side-nav button { gap: 11px; min-height: 44px; padding: 0 11px; border-radius: 9px; font-weight: 500; font-size: 15px; color: #dbe5f1; }
-  .side-nav button:hover { background: #ffffff14; }
+  .side-nav button:not([aria-current=page]):hover { background: #ffffff14; }
   .side-nav [aria-current=page] { background: #fff; color: var(--navy); font-weight: 600; }
   .session-card { margin-top: auto; padding: 8px 11px 0; font-size: 14px; color: #dbe5f1; overflow-wrap: anywhere; }
   .session-card small { display: block; font-size: 13px; color: #b8c7da; }

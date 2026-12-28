@@ -1169,7 +1169,7 @@ function App() {
       .then((savedRow) => {
         if (!savedRow) return
         const savedJob = rowToJob(savedRow)
-        setJobs((current) => current.map((job) => (job.id === id ? savedJob : job)))
+        setJobs((current) => current.map((job) => (job.id === id ? keepTechnician(savedJob, job) : job)))
       })
       .catch((error) => {
         if (previousJob) {
@@ -1203,7 +1203,7 @@ function App() {
         .then((row) => {
           if (!row || controller.signal.aborted) return
           const fullJob = rowToJob(row, { detailsLoaded: true })
-          setJobs((current) => current.map((job) => (job.id === id ? fullJob : job)))
+          setJobs((current) => current.map((job) => (job.id === id ? keepTechnician(fullJob, job) : job)))
         })
         .catch((error) => {
           if (controller.signal.aborted) return
@@ -1446,11 +1446,11 @@ function App() {
         }
 
         const savedJob = rowToJob(verified.job, { detailsLoaded: true })
-        setJobs((current) => current.map((currentJob) => (currentJob.id === id ? savedJob : currentJob)))
+        setJobs((current) => current.map((currentJob) => (currentJob.id === id ? keepTechnician(savedJob, currentJob) : currentJob)))
         clearStoredStripeAttempt(id)
         const refreshedRow = await fetchJobFromApi(id, authToken)
         completedJob = refreshedRow ? rowToJob(refreshedRow, { detailsLoaded: true }) : savedJob
-        setJobs((current) => current.map((currentJob) => (currentJob.id === id ? completedJob || savedJob : currentJob)))
+        setJobs((current) => current.map((currentJob) => (currentJob.id === id ? keepTechnician(completedJob || savedJob, currentJob) : currentJob)))
         showToast({
           type: 'success',
           message: 'Payment verified',
@@ -1490,7 +1490,7 @@ function App() {
     try {
       const savedRow = await createOfflinePayment(id, payload, authToken)
       const savedJob = rowToJob(savedRow, { detailsLoaded: true })
-      setJobs((current) => current.map((currentJob) => (currentJob.id === id ? savedJob : currentJob)))
+      setJobs((current) => current.map((currentJob) => (currentJob.id === id ? keepTechnician(savedJob, currentJob) : currentJob)))
       showToast({
         type: 'success',
         message: 'Payment saved',
@@ -1523,7 +1523,7 @@ function App() {
     try {
       const savedRow = await voidOfflinePayment(id, paymentId, { reason, disposition }, authToken)
       const savedJob = rowToJob(savedRow, { detailsLoaded: true })
-      setJobs((current) => current.map((currentJob) => (currentJob.id === id ? savedJob : currentJob)))
+      setJobs((current) => current.map((currentJob) => (currentJob.id === id ? keepTechnician(savedJob, currentJob) : currentJob)))
       showToast({
         type: 'success',
         message: 'Payment voided',
@@ -1766,7 +1766,7 @@ function App() {
         }
 
         dirtyJobIdsRef.current.delete(id)
-        setJobs((current) => current.map((job) => (job.id === id ? savedJob : job)))
+        setJobs((current) => current.map((job) => (job.id === id ? keepTechnician(savedJob, job) : job)))
         void syncJobs()
         showToast({
           type: 'success',
@@ -1887,7 +1887,7 @@ function App() {
         }
 
         dirtyJobIdsRef.current.delete(id)
-        setJobs((current) => current.map((job) => (job.id === id ? savedJob : job)))
+        setJobs((current) => current.map((job) => (job.id === id ? keepTechnician(savedJob, job) : job)))
         showToast({
           type: 'success',
           message: 'Job details saved',
@@ -4141,6 +4141,7 @@ function JobDetails({
   const combinedAttachments = useMemo(() => normalizeGalleryAttachments(attachments, r2Attachments), [attachments, r2Attachments])
   const attachmentCount = activeAttachmentCount(attachments, r2Attachments)
   const r2ReadyAttachments = combinedAttachments.filter((attachment) => attachment.source === 'r2')
+  const tabsTopRef = useRef<HTMLDivElement>(null)
   const assignedTechnicianName = activeJob.technicianName || activeJob.technicianEmail || 'Unassigned'
   const scheduleLine = [shortDay(normalizeBookingDateValue(activeJob.date), formatLocalDate()), plainWindows(normalizeServiceWindowValue(activeJob.window))].filter(Boolean).join(', ')
   const scheduleDirty = scheduleDate !== activeJob.date || scheduleWindow !== activeJob.window
@@ -4792,9 +4793,15 @@ function JobDetails({
         </div>
       </div>
 
+      <div ref={tabsTopRef} />
       <div className="job-tabs" role="tablist" aria-label="Order sections" data-disable-swipe-back>
         {([['details', 'Job'], ['finance', 'Money'], ['files', attachmentCount ? `Files ${attachmentCount}` : 'Files']] as const).map(([key, label]) => (
-          <button key={key} role="tab" aria-selected={tab === key} type="button" onClick={() => openTab(key)}>{label}</button>
+          <button key={key} role="tab" aria-selected={tab === key} type="button" onClick={event => {
+            const top = tabsTopRef.current
+            const stuck = top && top.getBoundingClientRect().top < event.currentTarget.getBoundingClientRect().top - 1
+            openTab(key)
+            if (stuck) top.scrollIntoView({ block: 'start' })
+          }}>{label}</button>
         ))}
       </div>
 
@@ -6648,6 +6655,12 @@ function bookingDateToBusinessDate(value: string) {
   if (!match) return null
   const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0))
   return Number.isNaN(date.getTime()) ? null : date
+}
+
+// The single-order answer does not carry the technician's name, only the list does.
+function keepTechnician(next: Job, before: Job): Job {
+  if (next.technicianName || next.technicianEmail || next.createdByUserId !== before.createdByUserId) return next
+  return { ...next, technicianName: before.technicianName, technicianEmail: before.technicianEmail }
 }
 
 function scheduleTechnicianLabel(job: Job) {
