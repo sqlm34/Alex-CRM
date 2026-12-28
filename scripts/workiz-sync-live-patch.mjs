@@ -7,33 +7,38 @@ import { stripTypeScriptTypes } from 'node:module'
 const name = 'WorkizSync20261227'
 const live = readFileSync(process.argv[2], 'utf8')
 if (live.includes(name)) throw Error('already patched')
-for (const helper of ['function getSql(env', 'function requireOwner(', 'async function requireAuth(', 'function json('])
-  if (!live.includes(helper)) throw Error(`helper renamed in the live bundle: ${helper}`)
+// Names as they are in the live bundle (read Dec 27): the reply helper is json2, because json is a different function there,
+// and the request address is url2. Full signatures, so a namesake can't be taken for the right helper.
+for (const helper of ['function getSql(env) {', 'function requireOwner(user) {', 'async function requireAuth(request, sql) {',
+  'function json2(body2, request, env, status = 200) {'])
+  if (live.split(helper).length !== 2) throw Error(`helper missing, renamed or not unique in the live bundle: ${helper}`)
 
 const cron = '    ctx.waitUntil(processBookingNotifications(env).catch(() => console.error("Booking notification processing failed")));\n'
 const start = '    const mcpPath = new URL(request.url).pathname;\n'
-const route = '      if (url.pathname.startsWith("/api/nestwise/")) {\n'
+const route = '      if (url2.pathname.startsWith("/api/nestwise/")) {\n'
 const hooks = [
   [cron, `    if (env.WORKIZ_API_KEY) ctx.waitUntil(${name}.safelySyncWorkiz(getSql(env), env));\n`, 'after'],
   [start, `    ${name}.queueWorkizSync(request, env, ctx, () => getSql(env));\n`, 'before'],
-  [route, `      if (url.pathname === "/api/workiz-sync" && (request.method === "GET" || request.method === "POST")) {
+  [route, `      if (url2.pathname === "/api/workiz-sync" && (request.method === "GET" || request.method === "POST")) {
         const sql = getSql(env);
         const user = await requireAuth(request, sql);
         requireOwner(user);
         if (request.method === "POST") {
           const { mode } = await request.json();
-          if (mode !== "off" && mode !== "observe" && mode !== "live") return json({ error: "Mode must be off, observe or live" }, request, env, 400);
-          if (mode !== "off" && !env.WORKIZ_API_KEY) return json({ error: "WORKIZ_API_KEY is not set" }, request, env, 409);
+          if (mode !== "off" && mode !== "observe" && mode !== "live") return json2({ error: "Mode must be off, observe or live" }, request, env, 400);
+          if (mode !== "off" && !env.WORKIZ_API_KEY) return json2({ error: "WORKIZ_API_KEY is not set" }, request, env, 409);
           await ${name}.setWorkizMode(sql, mode);
           if (mode !== "off") await ${name}.safelySyncWorkiz(sql, env);
         }
-        return json({ keySet: Boolean(env.WORKIZ_API_KEY), ...await ${name}.workizStatus(sql) }, request, env);
+        return json2({ keySet: Boolean(env.WORKIZ_API_KEY), ...await ${name}.workizStatus(sql) }, request, env);
       }
 `, 'before'],
 ]
+for (const [anchor] of hooks) if (live.split(anchor).length !== 2) throw Error(`anchor not unique: ${anchor.trim()}`)
 let out = live
+// url2 is declared in several places, so it has to be the one between the start of fetch and the route.
+if (live.slice(live.indexOf(start), live.indexOf(route)).split('    const url2 = new URL(request.url);\n').length !== 2) throw Error('request address renamed in the live bundle')
 for (const [anchor, code, side] of hooks) {
-  if (live.split(anchor).length !== 2) throw Error(`anchor not unique: ${anchor.trim()}`)
   out = out.replace(anchor, () => side === 'after' ? anchor + code : code + anchor)
 }
 let restored = out

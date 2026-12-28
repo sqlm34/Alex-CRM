@@ -49,3 +49,4 @@ Workiz stay there. The two tables may stay or be dropped with `drop table workiz
 ## Tests
 `node --test scripts/workiz-sync.test.mjs` (PGlite from dev dependencies), or against any empty PostgreSQL database without
 installed packages: `WORKIZ_TEST_PSQL="host=... dbname=..." node --test scripts/workiz-sync.test.mjs`.
+`node --test scripts/workiz-sync-live-patch.test.mjs` checks the release patch on a stand-in with the names of the live bundle.
