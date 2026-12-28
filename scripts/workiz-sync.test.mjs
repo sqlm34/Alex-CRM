@@ -243,6 +243,10 @@ test('Workiz names of appliances become the CRM ones', () => {
   const name = (jobType, name, description) => workiz.applianceName({ id: 'x', jobType: jobType && { name: jobType }, name, description })
   assert.equal(name('Dishwasher'), 'Dishwasher repair'); assert.equal(name('Washing Machine'), 'Washer repair')
   assert.equal(name('Repair', 'LG fridge'), 'Refrigerator repair'); assert.equal(name('Service', '', 'gas range does not light'), 'Oven repair')
+  assert.equal(name('Refrigirator repair'), 'Refrigerator repair', 'spelled this way in the account')
+  const types = ['Dryer repair', 'Washer repair', 'Dishwasher repair', 'Oven repair', 'Refrigirator repair'].map((name, index) => ({ id: `JT-${index}`, name }))
+  assert.deepEqual(['Refrigerator repair', 'Washer repair', 'Dishwasher repair', 'Dryer repair + Washer repair', 'Ice maker repair', 'Something else'].map(item => workiz.chooseJobType(types, item)),
+    ['JT-4', 'JT-1', 'JT-2', 'JT-0', 'JT-4', 'JT-0'])
   assert.equal(name('Garbage disposal'), 'Garbage disposal'); assert.equal(name(), 'Appliance repair')
 })
 

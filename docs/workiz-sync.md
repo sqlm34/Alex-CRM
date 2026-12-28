@@ -33,7 +33,8 @@ Status: built and tested with made-up data on branch `feat/workiz-sync`. Not rel
   booked on the website would then email the client. The new Workiz time is still held in the CRM.
 - Name, phone, address or notes edited after copying, prices, payments, photos, completion.
 - Two clients who take the same time within the same few moments, before a run has finished.
-- Workiz leads and jobs without a date. Before going live, check that Workiz online booking creates jobs, not leads.
+- Workiz leads and jobs without a date. Online booking is set to "Create job" (seen Dec 28), so its visits are carried; with
+  "Require approval" they would not be until approved.
 - No push notification from the CRM for an order that came from Workiz.
 - Entering the same visit by hand in both systems is no longer needed while the link is live, and can make a duplicate.
 

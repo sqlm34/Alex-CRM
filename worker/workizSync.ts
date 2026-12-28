@@ -228,10 +228,17 @@ export function workizJobBody(order: Order, jobTypeId: string, region: { country
   }
 }
 
+// "refrig" on purpose: the account's own job type is spelled "Refrigirator repair".
+const applianceKinds: [RegExp, string][] = [[/dish\s*washer/i, 'Dishwasher repair'], [/washer|washing/i, 'Washer repair'], [/dryer/i, 'Dryer repair'],
+  [/oven|range|stove|cooktop/i, 'Oven repair'], [/refrig|fridge|freezer|ice\s*maker/i, 'Refrigerator repair']]
+const applianceKind = (text: unknown) => applianceKinds.find(([pattern]) => pattern.test(String(text ?? '')))?.[1]
+
 export function chooseJobType(types: { id: string; name: string }[], appliance: string) {
   const wanted = appliance.split(' + ')[0].trim().toLowerCase()
   const word = wanted.split(/\s+/)[0]
+  const kind = applianceKind(wanted)
   return (types.find(type => type.name.trim().toLowerCase() === wanted)
+    ?? types.find(type => kind && applianceKind(type.name) === kind)
     ?? types.find(type => word && type.name.toLowerCase().includes(word))
     ?? types.find(type => /repair|service/i.test(type.name)) ?? types[0])?.id
 }
@@ -254,11 +261,9 @@ function sameTime(order: Pick<Order, 'date' | 'window'>, slot: Interval & { date
 }
 
 export function applianceName(job: WorkizJob) {
-  const kinds: [RegExp, string][] = [[/dish\s*washer/i, 'Dishwasher repair'], [/washer|washing/i, 'Washer repair'], [/dryer/i, 'Dryer repair'],
-    [/oven|range|stove|cooktop/i, 'Oven repair'], [/refrigerator|fridge|freezer|ice\s*maker/i, 'Refrigerator repair']]
   for (const text of [job.jobType?.name, job.name, job.description]) {
-    const kind = kinds.find(([pattern]) => pattern.test(String(text ?? '')))
-    if (kind) return kind[1]
+    const kind = applianceKind(text)
+    if (kind) return kind
   }
   return String(job.jobType?.name || job.name || 'Appliance repair').trim()
 }
