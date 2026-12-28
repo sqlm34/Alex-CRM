@@ -987,7 +987,8 @@ function App() {
 
   useEffect(() => {
     if (!jobs.some((job) => job.id === activeId)) {
-      setActiveId(jobs[0]?.id ?? '')
+      // Check again on the newest choice: an order may have been opened since this render.
+      setActiveId((current) => jobs.some((job) => job.id === current) ? current : jobs[0]?.id ?? '')
     }
   }, [activeId, jobs])
 

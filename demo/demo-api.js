@@ -8,7 +8,7 @@
   let counter = 1000
   const uid = () => `demo-${++counter}`
   const clone = value => JSON.parse(JSON.stringify(value))
-  const user = { id: 'owner-1', name: 'Alex', email: 'owner@example.com', role: 'owner', provider: 'password', phone: null }
+  const user = { id: 'owner-1', name: 'Alex', email: 'owner@example.com', role: window.demoRole || 'owner', provider: 'password', phone: null }
 
   const people = {
     nora: ['Nora Whitfield', '(317) 555-0142', 'nora@example.com', '1180 Maple Hollow Dr, Carmel, IN 46033'],
@@ -300,6 +300,45 @@
     }
     return xhr
   }
+  // The sample runs where browser questions, calls and texts are switched off, so a line at the bottom says what the CRM would do.
+  let line, lineTimer
+  const tell = (text, ms = 5000) => {
+    line ||= Object.assign(document.createElement('div'), { role: 'status' })
+    line.style.cssText = 'position:fixed;z-index:2147483000;left:50%;bottom:84px;transform:translateX(-50%);width:max-content;max-width:min(440px,calc(100vw - 24px));padding:11px 16px;border-radius:12px;background:#11233d;color:#fff;font:500 15px/1.4 Onest,system-ui,sans-serif;box-shadow:0 8px 26px #11233d40;pointer-events:none'
+    line.textContent = text
+    // A dialog covers the page, so the line goes inside the newest one.
+    const dialogs = document.querySelectorAll('dialog[open]')
+    ;(dialogs[dialogs.length - 1] || document.body).append(line)
+    clearTimeout(lineTimer); lineTimer = setTimeout(() => line.remove(), ms)
+  }
+  window.confirm = question => { tell(`CRM спрашивает: «${question}» Копия отвечает «да».`); return true }
+  document.addEventListener('click', event => {
+    const href = event.target.closest?.('a[href]')?.getAttribute('href') || ''
+    if (!/^(tel|sms):/.test(href)) return
+    event.preventDefault()
+    const number = decodeURIComponent(href.split(/[?:]/)[1] || '')
+    tell(href.startsWith('tel') ? `С телефона это звонок на ${number}.` : `С телефона здесь откроется СМС на ${number}.`)
+  })
+  const inPhone = location.hash === '#phone'
+  document.addEventListener('DOMContentLoaded', () => {
+    if (inPhone) return
+    tell('Копия для пробы. Клиенты и суммы выдуманы, ничего не отправляется и не списывается.', 7000)
+    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Вид с телефона' })
+    button.style.cssText = 'position:fixed;z-index:60;right:16px;bottom:16px;min-height:44px;padding:0 16px;border:0;border-radius:22px;background:#11233d;color:#fff;font:600 15px Onest,system-ui,sans-serif;cursor:pointer;box-shadow:0 6px 20px #11233d40'
+    const wide = matchMedia('(min-width: 861px)'), show = () => { button.style.display = wide.matches ? '' : 'none' }
+    wide.addEventListener?.('change', show); show()
+    let phone = null
+    button.onclick = () => {
+      if (phone) { phone.remove(); phone = null; button.textContent = 'Вид с телефона'; return }
+      phone = document.createElement('div')
+      phone.style.cssText = 'position:fixed;inset:0;z-index:55;display:grid;place-items:center;background:#0e1b2ed9'
+      const frame = Object.assign(document.createElement('iframe'), { src: './index.html#phone', title: 'CRM on a phone' })
+      frame.style.cssText = 'width:390px;height:min(844px,calc(100vh - 32px));border:0;border-radius:28px;background:#fff'
+      phone.append(frame); document.body.append(phone); button.textContent = 'Вид с компьютера'
+    }
+    document.body.append(button)
+  })
+
   // Drive time without a real position: 22 minutes.
   try { Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: done => done({ coords: { latitude: 39.97, longitude: -86.12, accuracy: 20 }, timestamp: Date.now() }) } }) } catch { /* keep the browser's own */ }
   window.google ||= { maps: { importLibrary: async () => ({ Route: { computeRoutes: async () => ({ routes: [{ durationMillis: 22 * 60000 }] }) } }) } }

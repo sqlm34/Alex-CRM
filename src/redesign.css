@@ -326,6 +326,7 @@ button.ui-line:hover { background: #faf9f6; }
 .ui-sheet header small, .invoice-preview-top small { display: block; font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--soft); }
 .ui-sheet-body { overflow-y: auto; padding: 4px 18px max(18px, env(safe-area-inset-bottom)); }
 .ui-sheet-body label + label, .ui-sheet-body .ui-two { margin-top: 12px; }
+.ui-sheet-body .ui-two label { margin-top: 0; }
 .ui-sheet footer { display: flex; gap: 9px; padding: 10px 18px max(16px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .ui-sheet footer .ui-btn { flex: 1; min-height: 50px; }
 .ui-sheet footer .ui-btn.go { flex: 2; }
