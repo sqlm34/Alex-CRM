@@ -35,6 +35,7 @@ import { googleActionsConfig, type GoogleActionsEnv } from './googleActionsConfi
 import { allowGoogleCapture, readGoogleCaptureBody, captureGoogleAttribution, safelyProcessGoogleConversions } from './googleActions'
 import { bookingPayloadHash, bookingReceiptLookup, bookingPersistenceStatements, type BookingReceipt } from './bookingPersistence'
 import { normalizeBookingSource, type BookingSource } from '../src/bookingSource'
+import { queueWorkizSync, safelySyncWorkiz, setWorkizMode, workizStatus, type Sql as WorkizSql } from './workizSync'
 import { isItemPricingVersion, itemSalePrice, prepareItemPricing } from '../src/itemPricing'
 import {
   attachmentUploadUrlTtlSeconds,
@@ -85,6 +86,7 @@ type Env = McpEnv & NestwiseEnvironment & GoogleActionsEnv & BookingNotification
   RESEND_API_KEY?: string
   INVOICE_FROM_EMAIL?: string
   BOOKING_NOTIFY_EMAIL?: string
+  WORKIZ_API_KEY?: string
   TURNSTILE_SITE_KEY?: string
   TURNSTILE_SECRET_KEY?: string
 }
@@ -396,12 +398,14 @@ export default {
       ctx.waitUntil(sendReceptionistPush(env).catch(() => console.error('Receptionist notification processing failed')))
     }
     ctx.waitUntil(processBookingNotifications(env).catch(() => console.error('Booking notification processing failed')))
+    if (env.WORKIZ_API_KEY) ctx.waitUntil(safelySyncWorkiz(getSql(env) as WorkizSql, env))
     if (googleActionsConfig(env)) ctx.waitUntil(safelyProcessGoogleConversions(getSql(env), env))
     if (dispatchAllowed(env))
       ctx.waitUntil(safelyDispatchNestwise(getSql(env), env))
   },
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     env = nestwiseEnvironment(env)
+    queueWorkizSync(request, env, ctx, () => getSql(env) as WorkizSql)
     const mcpPath = new URL(request.url).pathname
     if (mcpPath === '/mcp' || mcpPath.startsWith('/mcp/') || mcpPath === '/.well-known/oauth-protected-resource/mcp' || mcpPath === '/.well-known/openai-apps-challenge') {
       // Isolated opt-in route: existing website and Retell routes retain their behavior.
@@ -554,6 +558,20 @@ export default {
         requireOwner(user)
         const result = await pastOrdersRoute(sql as Parameters<typeof pastOrdersRoute>[0], request, url.pathname, (env as { WORKIZ_API_KEY?: string }).WORKIZ_API_KEY)
         return json(result.value, request, env, result.status)
+      }
+
+      if (url.pathname === '/api/workiz-sync' && (request.method === 'GET' || request.method === 'POST')) {
+        const sql = getSql(env)
+        const user = await requireAuth(request, sql)
+        requireOwner(user)
+        if (request.method === 'POST') {
+          const { mode } = (await request.json()) as { mode?: string }
+          if (mode !== 'off' && mode !== 'observe' && mode !== 'live') return json({ error: 'Mode must be off, observe or live' }, request, env, 400)
+          if (mode !== 'off' && !env.WORKIZ_API_KEY) return json({ error: 'WORKIZ_API_KEY is not set' }, request, env, 409)
+          await setWorkizMode(sql as WorkizSql, mode)
+          if (mode !== 'off') await safelySyncWorkiz(sql as WorkizSql, env)
+        }
+        return json({ keySet: Boolean(env.WORKIZ_API_KEY), ...await workizStatus(sql as WorkizSql) }, request, env)
       }
 
       if (url.pathname.startsWith('/api/nestwise/')) {
