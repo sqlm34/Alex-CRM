@@ -383,7 +383,7 @@ type GoogleTokenInfo = {
 let authTablesReady = false
 let bookingTablesReady = false
 
-const worker = {
+export default {
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     env = nestwiseEnvironment(env)
     if (env.MCP_ENABLED === 'true') {
@@ -399,7 +399,7 @@ const worker = {
         alert: (subject, text) => ownerMail(env, subject, text),
         selfCheck: async () => {
           const [row] = await sql.query('select settings from receptionist_settings where singleton=true')
-          return selfCheckMcp(resolveMcpConfig(env), request => worker.fetch(request, env, ctx), row?.settings?.zipOnlyZips || row?.settings?.serviceZips || [])
+          return selfCheckMcp(resolveMcpConfig(env), request => this.fetch(request, env, ctx), row?.settings?.zipOnlyZips || row?.settings?.serviceZips || [])
         },
       }).catch(error => console.error('MCP watch failed:', (error as Error)?.message)))
     }
@@ -1978,7 +1978,6 @@ const worker = {
     }
   },
 }
-export default worker
 
 function isNeonTransferQuotaError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error || '')
