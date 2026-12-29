@@ -422,3 +422,79 @@ test('which requests start a sync', () => {
   workiz.queueWorkizSync(new Request('https://crm.test/api/jobs', { method: 'POST' }), {}, { waitUntil: promise => waits.push(promise) }, () => assert.fail('no key, no database'))
   assert.equal(waits.length, 0)
 })
+
+// ---------- opening a closed order again ----------
+const { stripTypeScriptTypes } = await import('node:module')
+const { readFileSync } = await import('node:fs')
+const windowsLib = await import('../shared/serviceWindows.ts')
+/** The working check of the CRM itself, cut out of worker/index.ts. */
+function reopenCheck(sql) {
+  const source = readFileSync(new URL('../worker/index.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  const cut = name => source.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?^}$`, 'm'))[0]
+  const code = stripTypeScriptTypes(['getBookedBookingWindows', 'requireAvailableBookingWindow'].map(cut).join('\n'))
+  class ApiHttpError extends Error {}
+  const make = new Function('parseServiceWindows', 'serviceWindowsOverlap', 'normalizeServiceWindowValue', 'bookingWindows', 'ApiHttpError', `${code}\nreturn requireAvailableBookingWindow`)
+  const check = make(windowsLib.parseServiceWindows, windowsLib.serviceWindowsOverlap, value => String(value ?? ''),
+    () => ['9:00 AM - 11:00 AM', '11:00 AM - 1:00 PM', '1:00 PM - 3:00 PM', '3:00 PM - 5:00 PM'], ApiHttpError)
+  return (date, window, id = '') => check({ query: (text, values) => sql.query(text.replace('select distinct service_window', 'select service_window'), values) }, date, window, id).then(() => 'free', () => 'taken')
+}
+const nine = '9:00 AM - 11:00 AM', eleven = '11:00 AM - 1:00 PM'
+const close = (sql, id, status = 'complete') => sql.query('update jobs set status=$2 where id=$1', [id, status])
+
+test('a closed order can be opened again at its own time, also next to another closed order', async () => {
+  const sql = await database(); const state = fakeWorkiz(); const { run } = await live(sql, state); const check = reopenCheck(sql)
+  await order(sql, 'J-1'); await order(sql, 'J-2', { phone: '+13175550102', window: eleven })
+  await run(); await close(sql, 'J-1'); await close(sql, 'J-2'); await run()
+  assert.equal((await blocks(sql)).length, 2)
+  assert.equal(await check('2026-12-29', eleven, 'J-2'), 'free'); assert.equal(await check('2026-12-29', nine, 'J-1'), 'free')
+  await close(sql, 'J-2', 'scheduled'); await run()
+  assert.deepEqual(await blocks(sql), [{ date: '2026-12-29', window: nine }], 'the row goes away with the reopened order')
+  assert.equal(state.jobs.length, 2); assert.equal(state.jobs[1].status, 'Submitted'); assert.equal(state.jobs[1].date, '2026-12-29 11:00:00')
+})
+test('the time of a closed future order stays taken for everybody else', async () => {
+  const sql = await database(); const state = fakeWorkiz(); const { run } = await live(sql, state); const check = reopenCheck(sql)
+  await order(sql, 'J-1'); await order(sql, 'J-2', { phone: '+13175550102', window: eleven })
+  await run(); await close(sql, 'J-1'); await run()
+  assert.equal(await check('2026-12-29', nine), 'taken', 'a new booking')
+  assert.equal(await check('2026-12-29', nine, 'J-2'), 'taken', 'another order moved there')
+  assert.equal(await check('2026-12-29', nine, 'J-'), 'taken', 'a part of an id is not the order')
+})
+test('a closed order is refused when another client has its time, in the CRM or only in Workiz', async () => {
+  const sql = await database(); const state = fakeWorkiz(); const { run } = await live(sql, state); const check = reopenCheck(sql)
+  await order(sql, 'J-1'); await order(sql, 'J-2', { phone: '+13175550102', window: eleven })
+  await run(); await close(sql, 'J-1'); await close(sql, 'J-2'); await run()
+  await order(sql, 'J-9', { phone: '+13175550109' })
+  assert.equal(await check('2026-12-29', nine, 'J-1'), 'taken')
+  // The same hours exactly, then a part of them: the visit marked as copied stays out of the CRM and holds its time.
+  state.jobs.push(online('JOB-X', '2026-12-29', '11:00', '13:00', { description: 'x\n\nCRM order J-GONE' })); await run()
+  assert.equal(await check('2026-12-29', eleven, 'J-2'), 'taken')
+  Object.assign(state.jobs.find(job => job.id === 'JOB-X'), { date: '2026-12-29 12:00:00' }); await run()
+  assert.equal(await check('2026-12-29', eleven, 'J-2'), 'taken')
+  state.jobs = state.jobs.filter(job => job.id !== 'JOB-X'); await run()
+  assert.equal(await check('2026-12-29', eleven, 'J-2'), 'free')
+})
+test('time off still stops a closed order, whoever entered it', async () => {
+  const sql = await database(); const state = fakeWorkiz([], [{ id: 'TO-A', startDate: '2026-12-29 09:00:00', endDate: '2026-12-29 11:00:00', status: 'approved' }])
+  const { run } = await live(sql, state); const check = reopenCheck(sql)
+  await order(sql, 'J-1'); await order(sql, 'J-2', { phone: '+13175550102', window: eleven })
+  await run(); await close(sql, 'J-1'); await close(sql, 'J-2'); await run()
+  assert.equal(await check('2026-12-29', nine, 'J-1'), 'taken')
+  await sql.query("insert into availability_blocks(id,blocked_date,all_day) values('own','2026-12-29',true)")
+  assert.equal(await check('2026-12-29', eleven, 'J-2'), 'taken')
+})
+test('a canceled order leaves no row and can be opened again', async () => {
+  const sql = await database(); const state = fakeWorkiz(); const { run } = await live(sql, state); const check = reopenCheck(sql)
+  await order(sql, 'J-1'); await run(); await close(sql, 'J-1', 'canceled'); await run()
+  assert.deepEqual(await blocks(sql), []); assert.equal(await check('2026-12-29', nine, 'J-1'), 'free')
+  await close(sql, 'J-1', 'scheduled'); await run()
+  assert.equal(state.jobs.length, 1); assert.equal(state.jobs[0].status, 'Submitted')
+})
+test('after the visit began a closed order leaves nothing on the schedule', async () => {
+  const sql = await database(); const state = fakeWorkiz(); const { run } = await live(sql, state); const check = reopenCheck(sql)
+  await order(sql, 'J-1', { date: '2026-12-27', window: '1:00 PM - 3:00 PM' }); await order(sql, 'J-2', { phone: '+13175550102', date: '2026-12-27', window: '3:00 PM - 5:00 PM' }) // it is 2 PM
+  await run(); await close(sql, 'J-1'); await close(sql, 'J-2'); await run()
+  assert.deepEqual(await blocks(sql), [{ date: '2026-12-27', window: '3:00 PM - 5:00 PM' }])
+  assert.equal(await check('2026-12-27', '1:00 PM - 3:00 PM', 'J-1'), 'free')
+  assert.equal(state.jobs.length, 2, 'and is not brought back as a new order')
+  assert.equal((await crmOrders(sql)).length, 2)
+})

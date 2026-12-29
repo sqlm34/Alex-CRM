@@ -4258,8 +4258,9 @@ async function getBookedBookingWindows(sql: ReturnType<typeof neon>, date: strin
   const blockRows = (await sql.query(
     `select service_window, all_day
      from availability_blocks
-     where blocked_date = $1`,
-    [date],
+     where blocked_date = $1
+       and not ($2 <> '' and id like 'workiz:closed:%' and position('|' || $2 || '|' in id) > 0)`,
+    [date, excludeJobId], // time held only by this same order, closed earlier (worker/workizSync.ts), doesn't stop it from being opened again
   )) as Array<{ service_window: string | null; all_day: boolean }>
 
   const windows = new Set(

@@ -41,6 +41,7 @@ const importsPerRun = 5
 const lookupsPerRun = 3
 const timeOffMarker = 'CRM time off '
 const blockPrefix = 'workiz:'
+const closedPrefix = 'workiz:closed:'
 const pageSize = 100
 const maxPages = 5
 
@@ -130,6 +131,29 @@ export function workizBlocks(jobs: WorkizJob[], orders: Pick<Order, 'date' | 'wi
     for (const item of free) blocks.push({ date, window: `${formatTime(item.start)} - ${formatTime(item.end)}` })
   }
   return blocks
+}
+
+/**
+ * An order closed in the CRM is still open in Workiz. Its time stays taken for everybody else until the visit begins,
+ * in a row that names the order, so the owner can open that same order again (getBookedBookingWindows in worker/index.ts).
+ * After the visit began nobody can book it anyway, so no row is left on the schedule.
+ */
+export function closedOrderBlocks(jobs: WorkizJob[], orders: Pick<Order, 'id' | 'date' | 'window' | 'status'>[], links: Map<string, Pick<Link, 'workiz_id'>>, now: Date) {
+  const owners = new Map(orders.filter(order => order.status === 'complete' && links.get(order.id)?.workiz_id).map(order => [links.get(order.id)!.workiz_id!, order.id]))
+  const time = workizTime(now.toISOString())!
+  const others: WorkizJob[] = []
+  const held = new Map<string, { date: string; window: string; owners: string[] }>()
+  for (const job of jobs) {
+    const owner = owners.get(job.id)
+    if (!owner) { others.push(job); continue }
+    const busy = busyTime(job)
+    if (!busy || busy.date < time.date || (busy.date === time.date && busy.start <= time.minutes)) continue
+    for (const block of workizBlocks([job], orders)) {
+      const key = `${block.date}|${block.window}`
+      held.set(key, { ...block, owners: [...(held.get(key)?.owners ?? []), owner] })
+    }
+  }
+  return { others, blocks: [...held.values()] }
 }
 
 // ---------- time off ----------
@@ -605,9 +629,10 @@ async function run(sql: Sql, { api, now = () => new Date(), alert }: SyncDeps, l
     try { await change() } catch (error) { timeOffError = error; break }
   }
 
-  const blocks = workizBlocks(jobs, orders, plan.foreign)
-  summary.blocks = blocks.length
-  if (live) await saveBlocks(sql, blocks)
+  const { others, blocks: closedBlocks } = closedOrderBlocks(jobs, orders, links, now())
+  const blocks = workizBlocks(others, orders, plan.foreign)
+  summary.blocks = blocks.length + closedBlocks.length
+  if (live) await saveBlocks(sql, blocks, closedBlocks)
   // CRM time is already protected at this point; a time-off copy that keeps failing raises the general alert.
   if (timeOffError) throw timeOffError
   return summary
@@ -625,8 +650,14 @@ async function run(sql: Sql, { api, now = () => new Date(), alert }: SyncDeps, l
   }
 }
 
-async function saveBlocks(sql: Sql, blocks: { date: string; window: string }[]) {
-  const wanted = JSON.stringify(blocks.map(block => ({ id: `${blockPrefix}${block.date}:${block.window}`, ...block })))
+async function saveBlocks(sql: Sql, blocks: { date: string; window: string }[], closed: { date: string; window: string; owners: string[] }[]) {
+  // The table holds one row per day and window, and somebody else's visit comes before a closed order.
+  const taken = new Set(blocks.map(block => `${block.date}|${block.window}`))
+  const wanted = JSON.stringify([
+    ...blocks.map(block => ({ id: `${blockPrefix}${block.date}:${block.window}`, ...block })),
+    ...closed.filter(block => !taken.has(`${block.date}|${block.window}`))
+      .map(({ date, window, owners }) => ({ id: `${closedPrefix}${date}:${window}|${[...owners].sort().join('|')}|`, date, window })),
+  ])
   await sql.query(`delete from availability_blocks where id like 'workiz:%'
     and id not in(select value->>'id' from jsonb_array_elements($1::jsonb))`, [wanted])
   await sql.query(`insert into availability_blocks(id,blocked_date,service_window,all_day,reason)

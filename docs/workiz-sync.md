@@ -29,6 +29,16 @@ CRM to Workiz new, moved and canceled; Workiz to CRM new and canceled. Workiz se
   order, and one if the whole link is down for about half an hour.
 - Workiz jobs that existed first are never canceled when a CRM order is deleted. Foreign Workiz time off is never changed.
 
+## Closed orders
+- An order marked Done in the CRM stays open in Workiz. Until its visit begins, its time stays taken for everybody else, in a
+  row `workiz:closed:<date>:<window>|<order id>|`. Once the visit began, no "Workiz" time off is left for it on the schedule.
+- The check in `getBookedBookingWindows` passes over that row for the same order only, so the owner can open it again
+  (Status: Done > Scheduled). Another client's order, a Workiz visit that is not in the CRM, or time off still stops it.
+- Live since Dec 29, 2026, 1:15 PM (Indianapolis), Worker 6fe43acb-580d-46d0-8e07-8f1f148d50df, rollback
+  4c25557f-5a56-4834-a0c0-e8ce12c0d458. Put into the live code with the replacements in
+  `scripts/reopen-closed-order-live-patch.mjs` (the bundle has them on one line each; the source here reads the same).
+  Checked live with a test order: closed, its time still taken, opened again, canceled.
+
 ## Not covered
 - Orders that started in the CRM don't follow changes made in Workiz to their copy (moved, canceled, edited), because an order
   booked on the website would then email the client. The new Workiz time is still held in the CRM.
