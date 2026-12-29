@@ -4121,11 +4121,15 @@ async function normalizePublicBooking(
     deviceHash: session.device_hash,
     ipHash: session.ip_hash,
     phone,
-    email,
     address,
     turnstile: { success: true },
     elapsedMs: 10000,
   })
+  if (await isBlockedClient(sql as Parameters<typeof isBlockedClient>[0], [], email)) {
+    risk.score += 80
+    risk.decision = 'BLOCK'
+    risk.reasons.push('The owner blocked an earlier order with this email.')
+  }
   const combinedRisk = {
     score: Math.max(risk.score, session.risk_score),
     decision: highestRiskDecision(risk.decision, session.risk_decision),
@@ -4382,12 +4386,10 @@ async function calculateBookingRisk(
     address,
     turnstile,
     elapsedMs,
-    email = '',
   }: {
     deviceHash: string
     ipHash: string
     phone: string | null
-    email?: string
     address: string | null
     turnstile: { success: boolean; error?: string }
     elapsedMs: number
@@ -4430,12 +4432,11 @@ async function calculateBookingRisk(
     reasons.push('This device created too many booking sessions recently.')
   }
 
-  if (phone && await isBlockedClient(sql as Parameters<typeof isBlockedClient>[0], [phone], email)) {
-    score += 80
-    reasons.push('The owner blocked this client.')
-  }
-
   if (phone) {
+    if (await isBlockedClient(sql as Parameters<typeof isBlockedClient>[0], [phone])) {
+      score += 80
+      reasons.push('The owner blocked this client.')
+    }
     const phonesFromDevice = await countDistinctRows(
       sql,
       `select count(distinct phone)::int as count
