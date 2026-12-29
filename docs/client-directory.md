@@ -1,0 +1,17 @@
+# Clients without orders
+
+Until now a client existed in the CRM only through an order. This adds a separate list, so clients can be brought from Workiz.
+
+- Table `crm_clients` (created on first use). Nothing is written to `jobs`, so statistics, Nestwise, notifications, Emily's
+  calendar and the Workiz link never see these clients, and no message goes to anyone.
+- Owner only: `GET /api/clients`, `POST /api/clients/import` (`source`, `batch`, `clients`, `dry_run`), `PATCH /api/clients/:id`,
+  `DELETE /api/clients/import/:batch` (takes one import back).
+- An import only adds. It skips a client whose phone is in an order, or in the list at the same house number.
+- Site: the Clients page shows them under "No orders here yet"; the New job form finds them by name, phone and address.
+  Once a client has an order with the same phone, only the order's client card is shown.
+
+Release: server first (`scripts/crm-code-release.py` to read the live bundle, `scripts/clients-live-patch.mjs`, release), then the site.
+With an older server the site simply shows no such clients.
+Undo: `DELETE /api/clients/import/<batch>`, or roll the Worker back; `drop table crm_clients` removes the list.
+Tests: `node --test scripts/clients.test.mjs` (or with `CLIENTS_TEST_PSQL` and no installed packages).
+No client data belongs in this repository: it is public.

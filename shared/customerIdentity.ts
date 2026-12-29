@@ -3,6 +3,12 @@ export function customerName(value: string) {
   return { firstName, lastName: rest.join(' ') }
 }
 
+export function customerPhone(value: string) {
+  const digits = value.replace(/\D/g, '')
+  const phone = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits
+  return phone.length === 10 ? phone : ''
+}
+
 export function customerIdentity(job: { customer: string; phone: string; email?: string; address: string }) {
   const normalize = (value: string) => value.trim().toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ')
   const name = normalize(job.customer)

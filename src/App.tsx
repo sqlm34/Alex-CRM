@@ -13,7 +13,7 @@ import { PartsVoice } from './PartsVoice'
 import { StatisticsPage } from './StatisticsPage'
 import { ReceptionistPage } from './ReceptionistPage'
 import { InventoryPage } from './InventoryPage'
-import { customerIdentity } from '../shared/customerIdentity'
+import { customerIdentity, customerPhone } from '../shared/customerIdentity'
 import { PartsSearch } from './PartsSearch'
 import { AttachmentHistory } from './AttachmentHistory'
 import { App as CapacitorApp } from '@capacitor/app'
@@ -110,6 +110,9 @@ import {
   fetchStripePaymentAttempt,
   fetchJobsFromApi,
   fetchJobDrafts,
+  fetchDirectoryClients,
+  updateDirectoryClientInApi,
+  type DirectoryClientRow,
   ApiError,
   fetchPriceBookItems,
   isApiConfigured,
@@ -467,6 +470,7 @@ const jobHistoryFilters = [
 function App() {
   const [creatingJob, setCreatingJob] = useState(false)
   const [jobDrafts, setJobDrafts] = useState<Job[]>([])
+  const [directoryClients, setDirectoryClients] = useState<Job[]>([])
   const newJobIdRef = useRef('')
   const [bookingConflict, setBookingConflict] = useState(false)
   const creatingJobRef = useRef(false)
@@ -554,6 +558,13 @@ function App() {
   const scheduleGroups = useMemo(() => groupJobsByScheduleDate(activeScheduleJobs), [activeScheduleJobs])
 
   const activeJob = jobs.find((job) => job.id === activeId) ?? jobs[0]
+  // A client from the directory stops being listed on their own once they have an order with the same phone.
+  const clientsWithoutOrders = useMemo(() => {
+    const phones = new Set(jobs.map(job => customerPhone(job.phone)).filter(Boolean))
+    return directoryClients.filter(client => !phones.has(customerPhone(client.phone)))
+  }, [directoryClients, jobs])
+  const searchableClients = useMemo(() => [...jobs, ...clientsWithoutOrders], [clientsWithoutOrders, jobs])
+  const activeDirectoryClient = directoryClients.find(client => client.id === activeId)
   const activeOrderNumber = activeJob ? orderNumbers.get(activeJob.id) || formatOrderNumber(1) : ''
   const isBookingPage = window.location.pathname.replace(/\/+$/, '') === '/booking'
   const canAssignTechnicians = auth?.user.role === 'owner'
@@ -984,6 +995,15 @@ function App() {
     })
     return () => { cancelled = true }
   }, [authToken, page, showToast])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!authToken || !isOwner) { setDirectoryClients([]); return }
+    void fetchDirectoryClients(authToken).then(rows => {
+      if (!cancelled) setDirectoryClients(rows.map(directoryClientToJob))
+    }).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [authToken, isOwner])
 
   useEffect(() => {
     if (!jobs.some((job) => job.id === activeId)) {
@@ -1718,6 +1738,10 @@ function App() {
   }
 
   const updateClientField = (id: string, field: 'customer' | 'phone' | 'email' | 'address', value: string) => {
+    if (id.startsWith('client:')) {
+      setDirectoryClients(current => current.map(client => client.id === id ? { ...client, [field]: value } : client))
+      return
+    }
     dirtyJobIdsRef.current.add(id)
     setJobs((current) => current.map((job) => (job.id === id ? { ...job, [field]: value } : job)))
     if (field === 'email') {
@@ -1827,6 +1851,13 @@ function App() {
   }
 
   const saveClient = (id: string) => {
+    const directoryClient = directoryClients.find(client => client.id === id)
+    if (directoryClient) {
+      void updateDirectoryClientInApi({ id, customer: directoryClient.customer, phone: directoryClient.phone, email: directoryClient.email || '', address: directoryClient.address }, authToken)
+        .then(() => showToast({ type: 'success', message: 'Client saved', detail: `${directoryClient.customer} updated` }))
+        .catch(error => showToast({ type: 'error', message: 'Unable to save client', detail: errorMessage(error) }))
+      return
+    }
     const job = jobs.find((currentJob) => currentJob.id === id)
     if (!job) return
 
@@ -2295,6 +2326,7 @@ function App() {
         ) : page === 'clients' ? (
           <ClientsPage
             jobs={jobs}
+            directory={clientsWithoutOrders}
             drafts={jobDrafts}
             onResumeDraft={draft => {
               newJobIdRef.current = draft.id
@@ -2313,7 +2345,7 @@ function App() {
           <ClientEditPage
             jobs={jobs}
             orderNumbers={orderNumbers}
-            client={activeJob}
+            client={activeDirectoryClient ?? activeJob}
             onFieldChange={updateClientField}
             onOpenJob={openJob}
             onSave={saveClient}
@@ -2326,13 +2358,13 @@ function App() {
               <section>
                 <h2>Client</h2>
                 <CustomerSearch
-                  jobs={jobs}
+                  jobs={searchableClients}
                   value={form.customer}
                   onChange={(customer) => setForm(current => ({ ...current, customer }))}
                   onSelect={selectExistingCustomer}
                 />
                 <div className="ui-two">
-                  <CustomerSearch jobs={jobs} field="phone" value={form.phone} onChange={phone => setForm(current => ({ ...current, phone }))} onSelect={selectExistingCustomer} />
+                  <CustomerSearch jobs={searchableClients} field="phone" value={form.phone} onChange={phone => setForm(current => ({ ...current, phone }))} onSelect={selectExistingCustomer} />
                   <label>
                     Email
                     <input
@@ -2344,7 +2376,7 @@ function App() {
                     />
                   </label>
                 </div>
-                <CustomerSearch jobs={jobs} field="address" value={form.address} onChange={address => setForm(current => ({ ...current, address }))} onSelect={selectExistingCustomer}
+                <CustomerSearch jobs={searchableClients} field="address" value={form.address} onChange={address => setForm(current => ({ ...current, address }))} onSelect={selectExistingCustomer}
                   wrapInput={input => googleMapsKey && isLoaded ? (
                     <Autocomplete onLoad={(instance) => (autocompleteRef.current = instance)} onPlaceChanged={handlePlaceChanged}>
                       {input}
@@ -7700,6 +7732,14 @@ function hasFullJobDetails(row: JobRow | JobListRow): row is JobRow {
   return 'finance_items' in row && 'payments' in row && 'model_photo_attachments' in row
 }
 
+function directoryClientToJob(client: DirectoryClientRow): Job {
+  return {
+    id: client.id, customer: client.customer, phone: client.phone, email: client.email, address: client.address,
+    appliance: '', issue: '', details: '', jobText: '', date: '', window: '', status: 'complete', invoice: 0, paid: false,
+    financeItems: [], payments: [], lat: 39.7684, lng: -86.1581, detailsLoaded: true,
+  }
+}
+
 function rowToJob(row: JobRow | JobListRow, options: { detailsLoaded?: boolean } = {}): Job {
   const invoice = Number(row.invoice)
   const detailsLoaded = options.detailsLoaded ?? hasFullJobDetails(row)
@@ -7837,6 +7877,7 @@ function CustomerSearch({ jobs, value, onChange, onSelect, field = 'customer', w
 
 function ClientsPage({
   jobs,
+  directory,
   drafts,
   onResumeDraft,
   orderNumbers,
@@ -7844,6 +7885,7 @@ function ClientsPage({
   onEditClient,
 }: {
   jobs: Job[]
+  directory: Job[]
   drafts: Job[]
   onResumeDraft: (draft: Job) => void
   orderNumbers: Map<string, string>
@@ -7855,6 +7897,7 @@ function ClientsPage({
   const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const visibleClients = jobs.filter(job => terms.every(term => `${job.customer} ${job.phone} ${job.email || ''} ${job.address} ${orderNumbers.get(job.id) || ''}`.toLowerCase().includes(term)))
   const visibleDrafts = drafts.filter(job => terms.every(term => `${job.customer} ${job.phone} ${job.email || ''} ${job.address}`.toLowerCase().includes(term)))
+  const visibleDirectory = directory.filter(client => terms.every(term => `${client.customer} ${client.phone} ${customerPhone(client.phone)} ${client.email || ''} ${client.address}`.toLowerCase().includes(term)))
   const customerCards = new Map<string, Job>()
   for (const job of [...visibleClients].sort((a, b) => orderSortValue(b).localeCompare(orderSortValue(a)))) {
     const key = customerIdentity(job)
@@ -7865,7 +7908,7 @@ function ClientsPage({
   return (
     <section className="clients-page">
       <div className="page-title">
-        <h1><small>{new Set([...customerCards.keys(), ...visibleDrafts.map(customerIdentity)]).size} clients</small>Clients</h1>
+        <h1><small>{new Set([...customerCards.keys(), ...visibleDrafts.map(customerIdentity)]).size + visibleDirectory.length} clients</small>Clients</h1>
         <button className="ui-btn small" type="button" onClick={onAddClient}><UserPlus size={19} />New client</button>
       </div>
       <div className="client-search-row">
@@ -7874,7 +7917,7 @@ function ClientsPage({
         </label>
         <PartsVoice mode="name" label="Dictate client name" disabled={false} language={clientVoiceLanguage} onLanguageChange={setClientVoiceLanguage} onResult={text => setSearch(text.replace(/[.,!?]+$/, '').trim())} />
       </div>
-      {!visibleClients.length && !visibleDrafts.length ? <p className="ui-none">No matching clients</p> : null}
+      {!visibleClients.length && !visibleDrafts.length && !visibleDirectory.length ? <p className="ui-none">No matching clients</p> : null}
       {visibleDrafts.length ? <>
         <h2>Not scheduled yet</h2>
         <div className="ui-items">{visibleDrafts.map(draft => <button className="ui-item client-draft-card" key={draft.id} type="button" onClick={() => onResumeDraft(draft)}>
@@ -7893,6 +7936,16 @@ function ClientsPage({
           </button>
         })}
       </div>
+      {visibleDirectory.length ? <>
+        <h2>No orders here yet</h2>
+        <div className="client-directory ui-items">
+          {visibleDirectory.map(client => <button className="ui-item client-directory-card" key={client.id} type="button" onClick={() => onEditClient(client.id)}>
+            <span className="ui-avatar" aria-hidden="true">{client.customer.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>
+            <span><strong>{client.customer}</strong><small>{client.phone}{client.email ? `, ${client.email}` : ''}</small><small>{client.address}</small></span>
+            <ChevronRight size={20} />
+          </button>)}
+        </div>
+      </> : null}
     </section>
   )
 }
@@ -7931,6 +7984,7 @@ function ClientEditPage({
       </div>
 
       <h2>Orders</h2>
+      {relatedJobs.length ? null : <p className="ui-none">No orders yet</p>}
       <div className="ui-items client-jobs-list">{relatedJobs.map(job => <button type="button" className="ui-item client-order-card" key={job.id} onClick={() => onOpenJob(job.id)}>
         <span><strong>{job.appliance || 'Appliance repair'}</strong><small>{shortDay(normalizeBookingDateValue(job.date), formatLocalDate())}, #{orderNumbers.get(job.id) || job.id}</small></span>
         <span className={`ui-tag ${job.status}`}>{statusLabels[job.status]}</span>

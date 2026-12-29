@@ -369,6 +369,28 @@ export async function fetchJobDrafts(token?: string) {
   return ((await response.json()) as JobRow[]).map(normalizeJobRow)
 }
 
+export type DirectoryClientRow = { id: string; customer: string; phone: string; email: string; address: string }
+
+// Clients without an order in the CRM. An older server without this address answers 404: then there are simply none.
+export async function fetchDirectoryClients(token?: string) {
+  if (!apiUrl || !token) return [] as DirectoryClientRow[]
+  const response = await fetch(`${apiUrl}/api/clients`, { headers: authHeaders(token), cache: 'no-store' })
+  if (response.status === 404) return [] as DirectoryClientRow[]
+  if (!response.ok) throw await parseApiError(response, 'Unable to load clients')
+  return (await response.json()) as DirectoryClientRow[]
+}
+
+export async function updateDirectoryClientInApi(client: DirectoryClientRow, token?: string) {
+  if (!apiUrl || !token) throw new Error('Please sign in to save a client')
+  const response = await fetch(`${apiUrl}/api/clients/${encodeURIComponent(client.id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
+    body: JSON.stringify({ customer: client.customer, phone: client.phone, email: client.email, address: client.address }),
+  })
+  if (!response.ok) throw await parseApiError(response, 'Unable to save client')
+  return (await response.json()) as DirectoryClientRow
+}
+
 export async function saveJobToApi(job: JobRow, token?: string, allowOverlap = false) {
   if (!apiUrl) return null
 
