@@ -49,7 +49,9 @@ CRM to Workiz new, moved and canceled; Workiz to CRM new and canceled. Workiz se
 - A new number together with a new email is a new client for every one of these checks.
 - Worker 11466be8-e872-4bb2-b78b-321d95e9d2bb, rollback 6fe43acb-580d-46d0-8e07-8f1f148d50df. Put into the live code with the six
   replacements in `scripts/blocked-clients-live-patch.mjs`; the saved code was compared with the expected one before it went live.
-  A refusal has been tested on copies only, not yet with a real booking.
+  Tried live Dec 29, 3:40 PM with a made-up number: the Workiz job was canceled at the next run and one email arrived; an ordinary
+  test job became a CRM order. The website, voice assistant and ChatGPT refusals have been tested on copies only.
+- Runs look 60 days ahead (`horizonDays`), so a job booked further out is carried or canceled only once it is that close.
 
 ## Not covered
 - Orders that started in the CRM don't follow changes made in Workiz to their copy (moved, canceled, edited), because an order
