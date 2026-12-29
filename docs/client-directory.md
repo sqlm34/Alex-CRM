@@ -1,5 +1,8 @@
 # Clients without orders
 
+Status: live since Dec 28, 2026, 10:10 PM (Indianapolis). Worker e0b5fd5a (rollback e66beef0), deployed with Cloudflare "Edit code": the two
+insertions of `scripts/clients-live-patch.mjs`, read back and compared. Site: main e35ef5c, `assets/index-clients-20261228.js`.
+
 Until now a client existed in the CRM only through an order. This adds a separate list, so clients can be brought from Workiz.
 
 - Table `crm_clients` (created on first use). Nothing is written to `jobs`, so statistics, Nestwise, notifications, Emily's
