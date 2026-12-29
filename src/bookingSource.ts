@@ -6,6 +6,7 @@ export const attributionLifetimeMs = 30 * 24 * 60 * 60 * 1000
 export function jobSourceLabel(job: { bookingSource?: BookingSource | null; bookingSourceDetail?: string | null }) {
   if (job.bookingSourceDetail === 'phone_assistant') return 'Phone · Emily'
   if (job.bookingSourceDetail === 'voice_assistant') return 'Website voice assistant'
+  if (job.bookingSourceDetail === 'mcp_assistant') return 'ChatGPT'
   if (job.bookingSourceDetail === 'actions_center') return 'Google · Book Online'
   return job.bookingSource ? bookingSourceLabels[job.bookingSource] : 'Phone'
 }

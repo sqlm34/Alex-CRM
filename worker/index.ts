@@ -4,7 +4,8 @@ import { neon, Pool } from '@neondatabase/serverless'
 import { mcpRoute } from './mcp/server'
 import { createBackend } from './mcp/backend'
 import { reviewDatabase } from './mcp/review'
-import { McpError, type McpEnv } from './mcp/security'
+import { McpError, resolveMcpConfig, type McpEnv } from './mcp/security'
+import { ownerMail, selfCheckMcp, watchMcp } from './mcp/health'
 import { removeTechnician } from './technicians'
 import { inventoryRoute, InventoryError } from './inventory'
 import { inventoryMedia } from './inventoryMedia'
@@ -382,7 +383,7 @@ type GoogleTokenInfo = {
 let authTablesReady = false
 let bookingTablesReady = false
 
-export default {
+const worker = {
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     env = nestwiseEnvironment(env)
     if (env.MCP_ENABLED === 'true') {
@@ -393,6 +394,14 @@ export default {
         sql.query("delete from mcp_rate_limits where minute<floor(extract(epoch from now())/60)-1440"),
         sql.query("delete from mcp_audit where created_at<now()-interval '90 days'"),
       ]).catch(() => console.error('MCP maintenance failed')))
+      ctx.waitUntil(watchMcp({
+        query: (text, values) => sql.query(text, values),
+        alert: (subject, text) => ownerMail(env, subject, text),
+        selfCheck: async () => {
+          const [row] = await sql.query('select settings from receptionist_settings where singleton=true')
+          return selfCheckMcp(resolveMcpConfig(env), request => worker.fetch(request, env, ctx), row?.settings?.zipOnlyZips || row?.settings?.serviceZips || [])
+        },
+      }).catch(error => console.error('MCP watch failed:', (error as Error)?.message)))
     }
     if (env.AI_RECEPTIONIST_ENABLED === 'true' && env.AI_RECEPTIONIST_PUSH_ENABLED === 'true') {
       ctx.waitUntil(sendReceptionistPush(env).catch(() => console.error('Receptionist notification processing failed')))
@@ -463,9 +472,13 @@ export default {
         notify: (value, event) => {
           if (principal?.review) return
           const job = value as JobPayload
-          ctx.waitUntil(sendJobPush(env, { job, title: event === 'created' ? 'MCP booking confirmed' : 'MCP booking canceled', body: `${job.customer} - ${job.appliance}`, event }).catch(() => console.error('MCP push delivery failed')))
+          ctx.waitUntil(sendJobPush(env, { job, title: event === 'created' ? 'ChatGPT booking' : 'ChatGPT booking canceled', body: `${job.customer} - ${job.appliance}${job.job_text ? ' (phone not verified)' : ''}`, event }).catch(() => console.error('MCP push delivery failed')))
           if (event === 'created') ctx.waitUntil(sendPublicBookingEmail(env, job, []).catch(() => console.error('MCP booking email failed')))
           ctx.waitUntil(processBookingNotifications(env).catch(() => console.error('MCP customer notification failed')))
+          // The guest page saves the order itself, so the Workiz link starts here and not from the address of the request.
+          // A run that is already under way may have read the orders before this one, hence the second look.
+          if (env.WORKIZ_API_KEY) ctx.waitUntil(safelySyncWorkiz(getSql(env) as WorkizSql, env)
+            .then(() => new Promise(resolve => setTimeout(resolve, 12000))).then(() => safelySyncWorkiz(getSql(env) as WorkizSql, env)))
         },
       })
       })
@@ -1965,6 +1978,7 @@ export default {
     }
   },
 }
+export default worker
 
 function isNeonTransferQuotaError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error || '')
@@ -5394,7 +5408,7 @@ async function sendPublicBookingEmail(env: Env, job: JobPayload, photos: PublicB
       to,
       subject: `New booking: ${job.customer} - ${job.appliance}`,
       html: [
-        `<p><strong>New booking from Alex Appliance Repair website</strong></p>`,
+        `<p><strong>New booking from ${job.booking_source_detail === 'mcp_assistant' ? 'ChatGPT' : 'Alex Appliance Repair website'}</strong></p>${job.booking_source_detail === 'mcp_assistant' && job.job_text ? `<p>${escapeHtml(job.job_text)}</p>` : ''}`,
         `<p><strong>Customer:</strong> ${escapeHtml(job.customer)}<br>`,
         `<strong>Phone:</strong> ${escapeHtml(job.phone)}<br>`,
         `<strong>Email:</strong> ${escapeHtml(job.email || '')}<br>`,

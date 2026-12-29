@@ -183,7 +183,7 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
           </div>
         })}
         <details><summary>New orders by source</summary><p className="statistics-basis">By the day the order was created. Canceled orders are not counted.</p>
-        <dl className="statistics-income">{['Website form', 'Website voice', 'Phone Emily', 'Phone / manual', 'Google', 'Other'].map(source => <div key={source}><dt>{source}</dt><dd>{acquisition.orders.find(row => row.month === month && row.source === source)?.orders ?? 0}</dd></div>)}</dl></details>
+        <dl className="statistics-income">{['Website form', 'Website voice', 'ChatGPT', 'Phone Emily', 'Phone / manual', 'Google', 'Other'].map(source => <div key={source}><dt>{source}</dt><dd>{acquisition.orders.find(row => row.month === month && row.source === source)?.orders ?? 0}</dd></div>)}</dl></details>
         <details><summary>How it is counted</summary><p className="statistics-basis">Ended conversations by call date, not unique callers. Repeat calls and hangups are included, deleted conversations are not. Booked means an order was created, even if it was canceled later.</p></details>
       </section> : null}
       <section className="statistics-card" aria-label="Order status"><h2>Orders this month</h2>

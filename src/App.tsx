@@ -207,7 +207,7 @@ type TwoFactorState = TwoFactorChallenge & {
 type Job = {
   recordedPaymentCents?: string
   hasRefundedPayment?: boolean
-  bookingSourceDetail?: 'actions_center' | 'voice_assistant' | 'phone_assistant' | null
+  bookingSourceDetail?: 'actions_center' | 'voice_assistant' | 'phone_assistant' | 'mcp_assistant' | null
   bookingSource?: BookingSource | null
   id: string
   createdAt?: string
@@ -7650,7 +7650,7 @@ function normalizeStoredJob(job: Partial<Job>): Job {
     id: normalizeJobText(job.id) || createJobId(),
     createdAt: job.createdAt ? normalizeJobText(job.createdAt) : undefined,
     bookingSource: normalizeBookingSource(job.bookingSource),
-    bookingSourceDetail: job.bookingSourceDetail === 'actions_center' || job.bookingSourceDetail === 'voice_assistant' || job.bookingSourceDetail === 'phone_assistant' ? job.bookingSourceDetail : null,
+    bookingSourceDetail: job.bookingSourceDetail === 'actions_center' || job.bookingSourceDetail === 'voice_assistant' || job.bookingSourceDetail === 'phone_assistant' || job.bookingSourceDetail === 'mcp_assistant' ? job.bookingSourceDetail : null,
     customer: normalizeJobText(job.customer) || 'Customer',
     phone: normalizeJobText(job.phone),
     email: normalizeJobText(job.email),
@@ -7757,7 +7757,7 @@ function rowToJob(row: JobRow | JobListRow, options: { detailsLoaded?: boolean }
     id: normalizeJobText(row.id),
     createdAt: row.created_at,
     bookingSource: normalizeBookingSource(row.booking_source),
-    bookingSourceDetail: row.booking_source_detail === 'actions_center' || row.booking_source_detail === 'voice_assistant' || row.booking_source_detail === 'phone_assistant' ? row.booking_source_detail : null,
+    bookingSourceDetail: row.booking_source_detail === 'actions_center' || row.booking_source_detail === 'voice_assistant' || row.booking_source_detail === 'phone_assistant' || row.booking_source_detail === 'mcp_assistant' ? row.booking_source_detail : null,
     customer: row.customer,
     phone: row.phone,
     email: row.email || '',

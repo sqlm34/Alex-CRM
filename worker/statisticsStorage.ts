@@ -204,6 +204,7 @@ export async function readAcquisitionStatistics(sql: ReturnType<typeof neon>) {
   const orders = await sql.query(`select to_char(created_at at time zone 'America/Indiana/Indianapolis','YYYY-MM') as month,
     case when booking_source_detail='phone_assistant' then 'Phone Emily'
       when booking_source_detail='voice_assistant' then 'Website voice'
+      when booking_source_detail='mcp_assistant' then 'ChatGPT'
       when booking_source_detail='actions_center' or booking_source in ('google','google_maps') then 'Google'
       when booking_source='website' then 'Website form'
       when coalesce(booking_source,'')='' then 'Phone / manual' else 'Other' end as source,

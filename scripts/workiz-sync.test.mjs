@@ -416,6 +416,7 @@ test('which requests start a sync', () => {
   assert.equal(workiz.workizTrigger('PATCH', '/api/jobs/J-1'), 'change')
   assert.equal(workiz.workizTrigger('POST', '/api/receptionist/providers/retell/tools/createBooking'), 'change')
   assert.equal(workiz.workizTrigger('GET', '/api/public/booking/availability'), 'refresh')
+  assert.equal(workiz.workizTrigger('POST', '/mcp'), 'refresh') // the order itself syncs from its own notice
   assert.equal(workiz.workizTrigger('GET', '/api/jobs'), null)
   const waits = []
   workiz.queueWorkizSync(new Request('https://crm.test/api/jobs', { method: 'POST' }), {}, { waitUntil: promise => waits.push(promise) }, () => assert.fail('no key, no database'))

@@ -657,8 +657,9 @@ export async function safelySyncWorkiz(sql: Sql, env: WorkizEnv, minimumGapSecon
 /** Requests that change an order sync right after it; requests that read free time refresh Workiz at most once a minute. */
 export function workizTrigger(method: string, path: string): 'change' | 'refresh' | null {
   if (method === 'OPTIONS' || method === 'HEAD') return null
-  if (method !== 'GET' && (/^\/api\/jobs(?:\/[^/]+)?$/.test(path) || path === '/api/public/bookings' || /^\/api\/availability-blocks(?:\/[^/]+)?$/.test(path) || path === '/mcp' || path.endsWith('/tools/createBooking'))) return 'change'
-  if (path === '/api/public/booking/availability' || path.endsWith('/tools/checkAvailability')) return 'refresh'
+  if (method !== 'GET' && (/^\/api\/jobs(?:\/[^/]+)?$/.test(path) || path === '/api/public/bookings' || /^\/api\/availability-blocks(?:\/[^/]+)?$/.test(path) || path.endsWith('/tools/createBooking'))) return 'change'
+  // An order made or canceled through ChatGPT syncs from its own notice (worker/index.ts), whichever page or tool it came from.
+  if (path === '/api/public/booking/availability' || (method === 'POST' && path === '/mcp') || path.endsWith('/tools/checkAvailability')) return 'refresh'
   return null
 }
 

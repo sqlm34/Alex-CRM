@@ -21,8 +21,26 @@ export type Dependencies = {
   notificationEnv: GoogleActionsEnv & { CUSTOMER_BOOKING_EMAIL_ENABLED?: string }
   confirmationUrl: string
 }
+// The words customers use for the appliances on the owner's list. Microwaves stay out: their type has to be asked.
+const applianceWords: [string, string[]][] = [
+  ['Washer repair', ['washer', 'washing machine', 'clothes washer', 'laundry washer', 'front load washer', 'top load washer']],
+  ['Dryer repair', ['dryer', 'clothes dryer', 'laundry dryer', 'gas dryer', 'electric dryer']],
+  ['Dishwasher repair', ['dishwasher', 'dish washer', 'dish washing machine']],
+  ['Refrigerator repair', ['refrigerator', 'fridge', 'refrigerator freezer', 'fridge freezer', 'freezer', 'ice maker', 'icemaker', 'refrigerator ice maker', 'fridge ice maker']],
+  ['Oven repair', ['oven', 'wall oven', 'double oven', 'gas oven', 'electric oven', 'stove', 'gas stove', 'electric stove', 'range', 'gas range', 'electric range', 'cooktop', 'cook top', 'gas cooktop', 'electric cooktop', 'stovetop', 'stove top']],
+]
+export function canonicalAppliance(value: string, offered: string[]) {
+  const exact = offered.find(label => label.toLowerCase() === value.trim().toLowerCase())
+  if (exact) return exact
+  const words = value.toLowerCase().replace(/[^a-z]+/g, ' ').replace(/\b(?:repairs?|service)\b/g, ' ').replace(/\s+/g, ' ').trim()
+  const label = applianceWords.find(([, names]) => names.includes(words))?.[0]
+  return label && offered.includes(label) ? label : value
+}
+// Goes to the owner's job notes, which no customer document shows.
+const unverifiedPhoneNote = 'Booked in ChatGPT. The phone number is not verified: call the customer before the visit.'
 const summary = (job: Record<string, any>) => ({ bookingId: job.id, status: job.status,
   date: job.service_date instanceof Date ? job.service_date.toISOString().slice(0, 10) : String(job.service_date).slice(0, 10), window: job.service_window, timezone: 'America/Indianapolis' })
+const readablePhone = (phone: string) => phone.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3')
 export function createBackend(deps: Dependencies): McpBackend {
   async function settings(query = deps.query) {
     const [row] = await query('select settings,revision from receptionist_settings where singleton=true')
@@ -37,38 +55,43 @@ export function createBackend(deps: Dependencies): McpBackend {
   }
   async function eligible(config: ReceptionistSettings, raw: unknown) {
     const input = slotsInput.parse(raw)
-    calendarDate(input.date)
+    try { calendarDate(input.date) } catch { throw new McpError('invalid_date') }
     const coverage = await area(config, input.zip, input.address)
     if (!coverage.covered) throw new McpError('address_requires_manual_review', 409)
-    const aliases: Record<string, string> = {
-      washer: 'Washer repair', 'washing machine': 'Washer repair', dryer: 'Dryer repair',
-      refrigerator: 'Refrigerator repair', fridge: 'Refrigerator repair', dishwasher: 'Dishwasher repair',
-    }
-    const canonical = aliases[input.service.appliance.toLowerCase()]
-    if (canonical && config.appliances.includes(canonical)) input.service.appliance = canonical
+    input.service.appliance = canonicalAppliance(input.service.appliance, config.appliances)
     const service = serviceEligibility(config, input.service)
     if (!service.eligible) throw new McpError(service.reason, 409)
     return input
   }
   async function owned(query: Query, user: Principal, jobId: string, lock = false) {
     const [job] = await query(`select j.* from jobs j where j.id=$1 and exists
-      (select 1 from mcp_operations m where m.job_id=j.id and m.principal=$2 and m.action='createBooking')${lock ? ' for update' : ''}`, [jobId, user.id])
+      (select 1 from mcp_operations m where m.job_id=j.id and m.action='createBooking'
+        and (m.principal=$2 or ($3<>'' and m.principal like 'guest:%' and j.phone=$3)))${lock ? ' for update' : ''}`,
+    // A phone verified by SMS also opens the guest bookings made with it. A guest's own phone is only typed in, so it opens nothing.
+    [jobId, user.id, user.guest ? '' : user.phone])
     if (!job) throw new McpError('booking_not_found', 404)
     return job
   }
   async function loadGuestIntent(token: string) {
     const [row] = await deps.query("select principal,details from mcp_intents where token_hash=$1 and action='createBooking' and expires_at>now() and principal like 'guest:%'", [await digest(token)])
     if (!row) throw new McpError('confirmation_not_found', 404)
-    const details = storedGuestBookingInput.parse(row.details)
-    const guest = await guestPrincipal(details.idempotencyKey, details.phone)
+    const { phoneVerified, ...stored } = row.details
+    const details = storedGuestBookingInput.parse(stored)
+    const guest = await guestPrincipal(details.idempotencyKey, details.phone, phoneVerified === true)
     if (guest.id !== row.principal) throw new McpError('confirmation_not_found', 404)
     return { details, guest }
   }
+  function leadTime(date: string, window: string) {
+    try { deps.leadTime(date, window) }
+    catch (error) { throw error instanceof McpError ? error : new McpError('slot_unavailable', 409) }
+  }
   const backend: McpBackend = {
+    async contactPhone() { return readablePhone((await settings()).publicPhone) },
     async guestIntent(token) {
       const { details } = await loadGuestIntent(token)
       const { idempotencyKey: _key, confirmed: _confirmed, email: _email, ...display } = details
-      return display
+      const config = await settings()
+      return { ...display, contactPhone: readablePhone(config.publicPhone), diagnosticFee: config.diagnosticFee }
     },
     async finishGuest(input, request) {
       const { intent, ...verification } = input
@@ -98,7 +121,7 @@ export function createBackend(deps: Dependencies): McpBackend {
         if (!user.phone || user.phone !== input.details.phone) throw new McpError('verified_phone_required', 403)
         const config = await settings()
         await eligible(config, slotsInput.strip().parse(input.details))
-        deps.leadTime(input.details.date, input.details.window)
+        leadTime(input.details.date, input.details.window)
       } else { await owned(deps.query, user, input.details.bookingId) }
       const sessionId = await deps.createSession(request, input)
       await deps.checkRisk(sessionId, user.phone, input.action === 'createBooking' ? input.details.address : '')
@@ -129,7 +152,7 @@ export function createBackend(deps: Dependencies): McpBackend {
             await eligible(await settings(), slotsInput.strip().parse(booking))
           } else { await owned(deps.query, user, cancelInput.parse(raw).bookingId) }
           const token = crypto.randomUUID()
-          await deps.query(`insert into mcp_intents(token_hash,principal,action,details,expires_at) values($1,$2,$3,$4::jsonb,now()+interval '10 minutes')`, [await digest(token), user.id, tool, JSON.stringify(input)])
+          await deps.query(`insert into mcp_intents(token_hash,principal,action,details,expires_at) values($1,$2,$3,$4::jsonb,now()+interval '30 minutes')`, [await digest(token), user.id, tool, JSON.stringify(user.phoneVerified ? { ...input, phoneVerified: true } : input)])
           const confirmationUrl = user.guest ? `${deps.confirmationUrl}/guest#intent=${token}` : `${deps.confirmationUrl}?intent=${token}`
           return { confirmed: false, confirmationRequired: true, confirmationUrl, instruction: user.guest
             ? 'Ask the customer to open this page, review the details, and press Confirm appointment. The page shows the booking number after saving. To retrieve the result, retry with identical details and idempotencyKey. No appointment has been created yet.'
@@ -154,12 +177,12 @@ export function createBackend(deps: Dependencies): McpBackend {
             // Lock the same live configuration used by Retell against concurrent policy edits.
             await query('select singleton from receptionist_settings where singleton=true for share')
             const eligibleBooking = await eligible(await settings(query), slotsInput.strip().parse(booking))
-            deps.leadTime(booking.date, booking.window)
+            leadTime(booking.date, booking.window)
             if (!(await deps.availability(booking.date)).includes(booking.window)) throw new McpError('slot_unavailable', 409)
             await deps.checkRisk(approval.session_id, booking.phone, booking.address)
             job = { id: deps.newJobId(), customer: booking.customer, phone: booking.phone, email: booking.email,
-              address: `${booking.address}, ${booking.zip}`, appliance: eligibleBooking.service.appliance, issue: booking.service.issue,
-              details: '', job_text: '', service_date: booking.date, service_window: booking.window,
+              address: new RegExp(`\\b${booking.zip}\\b`).test(booking.address) ? booking.address : `${booking.address}, ${booking.zip}`, appliance: eligibleBooking.service.appliance, issue: booking.service.issue,
+              details: '', job_text: user.guest && !user.phoneVerified ? unverifiedPhoneNote : '', service_date: booking.date, service_window: booking.window,
               status: 'scheduled', invoice: 0, paid: false, finance_items: [], payments: [], model_photo_attachments: [],
               created_by_user_id: null, booking_source: 'website', lat: null, lng: null }
             const receipt = { requestId: `mcp_${await digest(`${user.id}:${booking.idempotencyKey}`)}`, sessionId: approval.session_id, payloadHash }
@@ -191,9 +214,10 @@ export function createBackend(deps: Dependencies): McpBackend {
       const config = await settings()
       switch (tool) {
         case 'getBusinessInfo': return { name: 'Alex Appliance Repair', phone: config.publicPhone || null, timezone: 'America/Indianapolis' }
-        case 'getServices': return { appliances: config.appliances, builtInMicrowaveOvenCombination: config.appliances.includes('Oven repair'), eligibilityCheckRequired: true }
+        case 'getServices': return { appliances: config.appliances, builtInMicrowaveOvenCombination: config.appliances.includes('Oven repair'), eligibilityCheckRequired: true,
+          labels: 'Freezer and ice maker problems are Refrigerator repair. Stove, range and cooktop problems are Oven repair.' }
         case 'getBusinessPolicies': return { diagnosticFee: config.diagnosticFee || null, serviceZips: config.serviceZips,
-          zipOnlyZips: config.zipOnlyZips || [], zipCoverage: config.zipCoverage || {},
+          zipCheck: 'Call checkServiceArea for the customer ZIP: its answer decides.',
           suspectedSealedSystemDiagnostic: config.suspectedSealedSystemDiagnostic,
           excluded: ['Refrigerant recharge', 'Compressor replacement', 'Sealed-system repair, coils, filter-driers or brazing', 'Over-the-range or countertop microwave repair'],
           confirmationRequired: true, availabilityIsReservation: false }
