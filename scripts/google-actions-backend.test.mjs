@@ -99,12 +99,12 @@ test('actual Worker capture route: disabled, forbidden origin, bounded body, opa
   }).outputText
   const workerExports = {}
   let captures = 0, dbCalls = 0, fail = false
-  new Function('exports', 'googleActionsConfig', 'getSql', 'captureGoogleAttribution', 'json', 'allowGoogleCapture', 'readGoogleCaptureBody', 'nestwiseEnvironment', js)(
+  new Function('exports', 'googleActionsConfig', 'getSql', 'captureGoogleAttribution', 'json', 'allowGoogleCapture', 'readGoogleCaptureBody', 'nestwiseEnvironment', 'queueWorkizSync', js)(
     workerExports, config, () => { dbCalls++; return {} }, async () => {
       captures++
       if (fail) throw Error('sensitive raw token and SQL')
       return { attribution_id: 'opaque', captured_at: new Date('2026-09-09T00:00:00Z'), expires_at: new Date('2026-10-09T00:00:00Z') }
-    }, (body, _request, _env, status = 200) => Response.json(body, { status }), exports.allowGoogleCapture, exports.readGoogleCaptureBody, nestwiseEnvironment,
+    }, (body, _request, _env, status = 200) => Response.json(body, { status }), exports.allowGoogleCapture, exports.readGoogleCaptureBody, nestwiseEnvironment, () => {},
   )
   const route = workerExports.default.fetch
   const request = (body, origin = 'https://booking.example.test') => new Request('https://api.example.test/api/public/booking/google-actions/attribution', {

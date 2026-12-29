@@ -6,7 +6,7 @@ export function guestConfirmationPage(env: McpEnv) {
   const siteKey = JSON.stringify(env.TURNSTILE_SITE_KEY).replace(/</g, '\\u003c')
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm appointment | Alex Appliance Repair</title>
 <style nonce="${nonce}">body{margin:0;font:16px system-ui;color:#183a3c;background:#f4f9fa}main{max-width:560px;margin:24px auto;padding:24px}dt{font-weight:600;margin-top:12px}dd{margin:4px 0;overflow-wrap:anywhere;white-space:pre-wrap}button{margin-top:16px;padding:12px 16px;background:#154b70;color:#fff;border:0;border-radius:6px;font:inherit}button:disabled{opacity:.5}#challenge{margin-top:24px}#error{color:#92242e}a{color:#154b70}footer{margin-top:32px;padding-top:16px;border-top:1px solid #cfdde0;font-size:14px}</style>
-<main><h1>Alex Appliance Repair</h1><h2>Review your appointment</h2><p id="status" role="status">Loading your request…</p><dl id="details"></dl><div id="challenge"></div><button id="confirm" hidden disabled>Confirm appointment</button><button id="calendar" hidden>Add to calendar</button><p id="error" role="alert"></p>
+<main><h1>Alex Appliance Repair</h1><h2 id="title">Review your appointment</h2><p id="status" role="status">Loading your request…</p><dl id="details"></dl><div id="challenge"></div><button id="confirm" hidden disabled>Confirm appointment</button><button id="calendar" hidden>Add to calendar</button><p id="error" role="alert"></p>
 <footer><p id="fee" hidden></p><p id="call">Questions or changes? Please call Alex Appliance Repair.</p><p><a href="https://aleksappliancerepair.com/booking-terms.html" target="_blank" rel="noopener">Booking terms</a> · <a href="https://aleksappliancerepair.com/booking-privacy.html" target="_blank" rel="noopener">Privacy policy</a></p></footer></main>
 <script nonce="${nonce}">
 const $ = id => document.getElementById(id);
@@ -99,9 +99,11 @@ $('confirm').onclick = async () => {
     if (!device) { device = 'mcp-' + crypto.randomUUID(); localStorage.setItem('mcp-device', device); }
     const saved = await post('finish', {intent, device_id:device, started_at:started, turnstile_token:challenge, website:''});
     if (!saved.confirmed || !saved.bookingId) throw Error('unavailable');
-    $('status').textContent = 'Appointment booked. Your confirmation number is ' + saved.bookingId + '. Please save it: no email or text message is sent. To change or cancel, ' + callUs() + '.';
+    $('status').textContent = 'Your confirmation number is ' + saved.bookingId + '. Please save it: no email or text message is sent. To change or cancel, ' + callUs() + '.';
     visit.bookingId = saved.bookingId;
+    $('title').textContent = 'Appointment booked';
     $('calendar').hidden = false;
+    window.scrollTo(0, 0); // the button is at the bottom, the booking number at the top
     $('confirm').hidden = true;
     $('challenge').hidden = true;
   } catch (error) {
