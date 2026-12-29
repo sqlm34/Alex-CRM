@@ -15,6 +15,7 @@ import { ReceptionistPage } from './ReceptionistPage'
 import { InventoryPage } from './InventoryPage'
 import { customerIdentity, customerPhone } from '../shared/customerIdentity'
 import { PartsSearch } from './PartsSearch'
+import { PastOrders } from './PastOrders'
 import { AttachmentHistory } from './AttachmentHistory'
 import { App as CapacitorApp } from '@capacitor/app'
 import { Capacitor, registerPlugin } from '@capacitor/core'
@@ -2346,6 +2347,7 @@ function App() {
             jobs={jobs}
             orderNumbers={orderNumbers}
             client={activeDirectoryClient ?? activeJob}
+            historyToken={isOwner ? authToken : undefined}
             onFieldChange={updateClientField}
             onOpenJob={openJob}
             onSave={saveClient}
@@ -7937,7 +7939,7 @@ function ClientsPage({
         })}
       </div>
       {visibleDirectory.length ? <>
-        <h2>No orders here yet</h2>
+        <h2>Clients from Workiz</h2>
         <div className="client-directory ui-items">
           {visibleDirectory.map(client => <button className="ui-item client-directory-card" key={client.id} type="button" onClick={() => onEditClient(client.id)}>
             <span className="ui-avatar" aria-hidden="true">{client.customer.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>
@@ -7954,6 +7956,7 @@ function ClientEditPage({
   jobs,
   orderNumbers,
   client,
+  historyToken,
   onFieldChange,
   onOpenJob,
   onSave,
@@ -7962,6 +7965,7 @@ function ClientEditPage({
   jobs: Job[]
   orderNumbers: Map<string, string>
   client?: Job
+  historyToken?: string
   onFieldChange: (id: string, field: 'customer' | 'phone' | 'email' | 'address', value: string) => void
   onOpenJob: (id: string) => void
   onSave: (id: string) => void
@@ -7989,6 +7993,7 @@ function ClientEditPage({
         <span><strong>{job.appliance || 'Appliance repair'}</strong><small>{shortDay(normalizeBookingDateValue(job.date), formatLocalDate())}, #{orderNumbers.get(job.id) || job.id}</small></span>
         <span className={`ui-tag ${job.status}`}>{statusLabels[job.status]}</span>
       </button>)}</div>
+      <PastOrders client={client} token={historyToken} />
 
       <h2>Contact details</h2>
       <div className="client-edit-panel">

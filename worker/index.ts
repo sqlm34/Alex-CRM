@@ -16,6 +16,7 @@ import { receptionistRoute, type ReceptionistEnv } from './receptionist/routes'
 import { createPhoneBooking, verifyBookingAddress } from './receptionist/booking'
 import { processReceptionistPush, processReceptionistCallbackPush, processReceptionistCallPush, callStartedPushMessage, callEndedPushMessage, checkReceptionistPush, callbackPushMessage } from './receptionist/notifications'
 import { clientDirectoryRoute } from './clientDirectory'
+import { pastOrdersRoute } from './pastOrders'
 import { listJobDrafts, saveJobDraft, removeJobDraft } from './jobDrafts'
 import { ensureBookingNotificationTables } from './bookingNotificationSchema'
 import { processBookingNotifications, calendarConnected, type BookingNotificationEnv } from './bookingNotifications'
@@ -544,6 +545,14 @@ export default {
         const user = await requireAuth(request, sql)
         requireOwner(user)
         const result = await clientDirectoryRoute(sql as Parameters<typeof clientDirectoryRoute>[0], request, url.pathname)
+        return json(result.value, request, env, result.status)
+      }
+
+      if (url.pathname === '/api/past-orders' || url.pathname.startsWith('/api/past-orders/')) {
+        const sql = getSql(env)
+        const user = await requireAuth(request, sql)
+        requireOwner(user)
+        const result = await pastOrdersRoute(sql as Parameters<typeof pastOrdersRoute>[0], request, url.pathname, (env as { WORKIZ_API_KEY?: string }).WORKIZ_API_KEY)
         return json(result.value, request, env, result.status)
       }
 
