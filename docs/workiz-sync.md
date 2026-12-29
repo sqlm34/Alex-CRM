@@ -1,6 +1,7 @@
 # CRM and Workiz link
 
-Status: first version (commit ebd5e73) released switched off on Dec 28, 2026. No key exists yet, so it does nothing.
+Status: live since Dec 28, 2026, 9:34 PM (Indianapolis), from commit 815c6bc. Checked on the real Workiz with test orders:
+CRM to Workiz new, moved and canceled; Workiz to CRM new and canceled. Workiz sent the test client no message.
 
 ## What it does
 - CRM to Workiz: every active order from today on (website, Emily, MCP, entered by hand) becomes a Workiz job with the
