@@ -4,6 +4,7 @@ export type McpEnv = {
   MCP_CONFIG?: string
   MCP_ENABLED?: string
   MCP_WRITES_ENABLED?: string
+  MCP_GUEST_BOOKING_ENABLED?: string
   MCP_RESOURCE_URL?: string
   MCP_OAUTH_ISSUER?: string
   MCP_OAUTH_JWKS_URL?: string
@@ -19,7 +20,7 @@ export type McpEnv = {
   MCP_REVIEW_DATABASE_URL?: string
   MCP_DIRECTORY_CHALLENGE?: string
 }
-export type Principal = { id: string; phone: string; scopes: string[]; review?: true }
+export type Principal = { id: string; phone: string; scopes: string[]; review?: true; guest?: true }
 export class McpError extends Error {
   constructor(public code: string, public status = 400) { super(code) }
 }
@@ -36,6 +37,10 @@ export function resolveMcpConfig(env: McpEnv): McpEnv {
       || Object.entries(config).some(([key, value]) => !allowed.includes(key) || typeof value !== 'string')) throw Error('config')
     return { ...env, ...config }
   } catch { throw new McpError('mcp_not_configured', 503) }
+}
+/** A guest is only the retry key: the phone is what the customer typed, nobody has verified it. */
+export async function guestPrincipal(key: string, phone: string): Promise<Principal> {
+  return { id: `guest:${await digest(key.toLowerCase())}`, phone, scopes: [], guest: true }
 }
 export async function digest(value: string) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))

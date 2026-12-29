@@ -2,8 +2,8 @@ import { calendarDate, serviceEligibility, validateReceptionistSettings, type Re
 import { serviceAreaDecision, serviceZipDecision } from '../../shared/receptionist-area'
 import { bookingPersistenceStatements } from '../bookingPersistence'
 import type { GoogleActionsEnv } from '../googleActionsConfig'
-import { bookingInput, cancelInput, slotsInput, type ApprovalInput } from './schemas'
-import { digest, McpError, type Principal } from './security'
+import { bookingInput, cancelInput, slotsInput, storedGuestBookingInput, type ApprovalInput } from './schemas'
+import { digest, guestPrincipal, McpError, type Principal } from './security'
 import type { McpBackend } from './server'
 
 export type Query = (text: string, values?: unknown[]) => Promise<Record<string, any>[]>
@@ -56,7 +56,28 @@ export function createBackend(deps: Dependencies): McpBackend {
     if (!job) throw new McpError('booking_not_found', 404)
     return job
   }
-  return {
+  async function loadGuestIntent(token: string) {
+    const [row] = await deps.query("select principal,details from mcp_intents where token_hash=$1 and action='createBooking' and expires_at>now() and principal like 'guest:%'", [await digest(token)])
+    if (!row) throw new McpError('confirmation_not_found', 404)
+    const details = storedGuestBookingInput.parse(row.details)
+    const guest = await guestPrincipal(details.idempotencyKey, details.phone)
+    if (guest.id !== row.principal) throw new McpError('confirmation_not_found', 404)
+    return { details, guest }
+  }
+  const backend: McpBackend = {
+    async guestIntent(token) {
+      const { details } = await loadGuestIntent(token)
+      const { idempotencyKey: _key, confirmed: _confirmed, email: _email, ...display } = details
+      return display
+    },
+    async finishGuest(input, request) {
+      const { intent, ...verification } = input
+      const { details, guest } = await loadGuestIntent(intent)
+      const [previous] = await deps.query('select job_id from mcp_operations where principal=$1 and idempotency_key=$2', [guest.id, details.idempotencyKey])
+      if (previous) return backend.execute('createBooking', details, guest)
+      const approved = await backend.approve({ ...verification, action: 'createBooking', details }, guest, request)
+      return backend.execute('createBooking', { ...details, confirmationToken: approved.confirmationToken }, guest)
+    },
     async intent(token, user) {
       const [intent] = await deps.query('select action,details from mcp_intents where token_hash=$1 and principal=$2 and expires_at>now()', [await digest(token), user.id])
       if (!intent) throw new McpError('confirmation_not_found', 404)
@@ -94,20 +115,25 @@ export function createBackend(deps: Dependencies): McpBackend {
       }
       if (tool === 'createBooking' || tool === 'cancelBooking') {
         if (!user) throw new McpError('authorization_required', 401)
+        if (user.guest && tool !== 'createBooking') throw new McpError('authorization_required', 401)
         const { confirmationToken, ...raw } = args
-        const input = tool === 'createBooking' ? bookingInput.parse(raw) : cancelInput.parse(raw)
+        const bookingSchema = user.guest ? storedGuestBookingInput : bookingInput
+        const input = tool === 'createBooking' ? bookingSchema.parse(raw) : cancelInput.parse(raw)
         const payloadHash = await digest(JSON.stringify(input))
         const [existing] = await deps.query('select job_id from mcp_operations where principal=$1 and idempotency_key=$2', [user.id, input.idempotencyKey])
         const [approved] = await deps.query(`select token_hash from mcp_approvals where principal=$1 and action=$2 and payload_hash=$3 and expires_at>now()`, [user.id, tool, payloadHash])
         if (!existing && !approved && !confirmationToken) {
           if (tool === 'createBooking') {
-            const booking = bookingInput.parse(raw)
+            const booking = bookingSchema.parse(raw)
             if (!user.phone || user.phone !== booking.phone) throw new McpError('verified_phone_required', 403)
             await eligible(await settings(), slotsInput.strip().parse(booking))
           } else { await owned(deps.query, user, cancelInput.parse(raw).bookingId) }
           const token = crypto.randomUUID()
           await deps.query(`insert into mcp_intents(token_hash,principal,action,details,expires_at) values($1,$2,$3,$4::jsonb,now()+interval '10 minutes')`, [await digest(token), user.id, tool, JSON.stringify(input)])
-          return { confirmed: false, confirmationRequired: true, confirmationUrl: `${deps.confirmationUrl}?intent=${token}`, instruction: 'Open this secure page, review and confirm. Then retry this tool with identical details and idempotencyKey. No appointment has been created.' }
+          const confirmationUrl = user.guest ? `${deps.confirmationUrl}/guest#intent=${token}` : `${deps.confirmationUrl}?intent=${token}`
+          return { confirmed: false, confirmationRequired: true, confirmationUrl, instruction: user.guest
+            ? 'Ask the customer to open this page, review the details, and press Confirm appointment. The page shows the booking number after saving. To retrieve the result, retry with identical details and idempotencyKey. No appointment has been created yet.'
+            : 'Open this secure page, review and confirm. Then retry this tool with identical details and idempotencyKey. No appointment has been created.' }
         }
         const outcome = await deps.transaction(async query => {
           // Serialize all mutations by this identity, including retries with different tokens.
@@ -123,7 +149,7 @@ export function createBackend(deps: Dependencies): McpBackend {
           if (!approval) throw new McpError('customer_confirmation_required', 403)
           let job: Record<string, any>
           if (tool === 'createBooking') {
-            const booking = bookingInput.parse(raw)
+            const booking = bookingSchema.parse(raw)
             if (!user.phone || user.phone !== booking.phone) throw new McpError('verified_phone_required', 403)
             // Lock the same live configuration used by Retell against concurrent policy edits.
             await query('select singleton from receptionist_settings where singleton=true for share')
@@ -137,7 +163,9 @@ export function createBackend(deps: Dependencies): McpBackend {
               status: 'scheduled', invoice: 0, paid: false, finance_items: [], payments: [], model_photo_attachments: [],
               created_by_user_id: null, booking_source: 'website', lat: null, lng: null }
             const receipt = { requestId: `mcp_${await digest(`${user.id}:${booking.idempotencyKey}`)}`, sessionId: approval.session_id, payloadHash }
-            const statements = bookingPersistenceStatements(receipt, job, deps.notificationEnv, null)
+            // Nobody has verified a guest's address, so the customer mail stays off for guests.
+            const notificationEnv = user.guest ? { ...deps.notificationEnv, CUSTOMER_BOOKING_EMAIL_ENABLED: 'false' } : deps.notificationEnv
+            const statements = bookingPersistenceStatements(receipt, job, notificationEnv, null)
             let rows: Record<string, any>[] = []
             for (const statement of statements) rows = await query(statement.text, statement.values)
             const saved = rows.find(row => row.request_id === receipt.requestId && row.payload_hash === payloadHash && row.job?.id === job.id)
@@ -178,4 +206,5 @@ export function createBackend(deps: Dependencies): McpBackend {
       }
     },
   }
+  return backend
 }
