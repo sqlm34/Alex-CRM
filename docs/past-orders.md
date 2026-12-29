@@ -1,6 +1,8 @@
 # Past orders from Workiz
 
-Status: prepared Dec 29, 2026. Not released, nothing imported.
+Status: live since Dec 29, 2026, 6:55 AM (Indianapolis). Worker 057d58e2 (rollback e0b5fd5a), deployed with Cloudflare "Edit code": the two
+insertions of `scripts/past-orders-live-patch.mjs`, read back and compared. Site: main aea420b, `assets/index-history-20261229.js`.
+Import `workiz-history-20261229`: 1,246 orders stored, 1,081 shown, 165 are CRM orders already.
 
 Shows a client's old Workiz jobs in the client's card, under "Past orders from Workiz": date, appliance, status, problem, line items,
 total and payments, notes, tags, and a link to the job in Workiz. Photos can't be read through the Workiz API, so they stay in Workiz.
