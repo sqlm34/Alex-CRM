@@ -47,7 +47,7 @@ CRM to Workiz new, moved and canceled; Workiz to CRM new and canceled. Workiz se
   run, never becomes a CRM order, its time is freed and the owner gets one email. If the cancel fails, the time stays held.
 - The list can't be read: bookings go on as before. The owner can still enter an order for a blocked client by hand in the CRM.
 - A new number together with a new email is a new client for every one of these checks.
-- Release: base it on the live Worker (6fe43acb on Dec 29), not on this branch, and compare the saved code as before.
+- Release: `scripts/blocked-clients-live-patch.mjs` on the live Worker (6fe43acb on Dec 29), not this branch; compare the saved code as before.
 
 ## Not covered
 - Orders that started in the CRM don't follow changes made in Workiz to their copy (moved, canceled, edited), because an order
