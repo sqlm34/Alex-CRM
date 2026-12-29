@@ -119,7 +119,11 @@ test('the confirmation page answers only itself', async () => {
     assert.equal((await page(f, 'details', { intent }, {})).status, 403)
     assert.equal((await page(f, 'details', { intent }, { Origin: 'https://evil.example' })).status, 403)
     assert.equal((await page(f, 'details', { intent: crypto.randomUUID() })).status, 404)
+    assert.equal((await mcpRoute(post('/mcp/confirm/guest/problem', { intent }, { Origin: origin }), env, f.backend)).status, 204)
+    assert.equal((await page(f, 'problem', { intent: crypto.randomUUID() })).status, 404)
+    assert.equal((await f.deps.query("select * from mcp_audit where outcome='failed:human_check'")).length, 1)
     const html = await guestConfirmationPage(env).text()
+    assert.ok(!html.includes('turnstile.ready('))
     assert.match(html, /booking-terms\.html/)
     new Function(html.match(/<script nonce[^>]*>([\s\S]*)<\/script>/)![1])
   } finally { await f.db.close() }

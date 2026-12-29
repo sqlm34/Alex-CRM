@@ -54,23 +54,31 @@ function showError(error) {
   };
   $('error').textContent = messages[error.message] || 'We could not confirm this appointment. Please try again or ' + callUs() + '.';
 }
+let reported = false;
+function checkFailed() {
+  showError(Error('unavailable'));
+  if (!reported) { reported = true; post('problem', {intent}).catch(() => {}); }
+}
 function loadVerification() {
   const script = document.createElement('script');
   script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-  script.onload = () => turnstile.ready(() => {
-    widget = turnstile.render('#challenge', {sitekey:${siteKey}, callback: value => {
-      challenge = value;
-      $('confirm').disabled = false;
-    }, 'expired-callback': () => { challenge = ''; $('confirm').disabled = true; }, 'error-callback': showError});
-  });
-  script.onerror = () => showError(Error('unavailable'));
+  // Not turnstile.ready(): it throws for a script added from code, and then the button never wakes up.
+  script.onload = () => {
+    try {
+      widget = turnstile.render('#challenge', {sitekey:${siteKey}, callback: value => {
+        challenge = value;
+        $('confirm').disabled = false;
+      }, 'expired-callback': () => { challenge = ''; $('confirm').disabled = true; }, 'error-callback': checkFailed});
+    } catch { checkFailed(); }
+  };
+  script.onerror = checkFailed;
   document.head.append(script);
 }
 async function review() {
   if (!intent) throw Error('confirmation_not_found');
   const d = await post('details', {intent});
   visit = d; phone = d.contactPhone || ''; showCall();
-  if (d.diagnosticFee) { $('fee').textContent = 'Diagnostic fee: ' + d.diagnosticFee; $('fee').hidden = false; }
+  if (d.diagnosticFee) { $('fee').textContent = (/fee/i.test(d.diagnosticFee) ? '' : 'Diagnostic fee: ') + d.diagnosticFee; $('fee').hidden = false; }
   const fields = {Name:d.customer, Phone:d.phone, Address:d.address, 'ZIP code':d.zip,
     Appliance:d.service.appliance, Problem:d.service.issue, Date:readableDate(d.date), 'Arrival window':d.window + ' (Indianapolis time)'};
   for (const [label, value] of Object.entries(fields)) {

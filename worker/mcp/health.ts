@@ -9,7 +9,7 @@ export type HealthDependencies = {
 }
 const readable: Record<string, string> = {
   createBooking: 'preparing a booking', getAvailableSlots: 'showing free times', checkServiceArea: 'checking the ZIP code',
-  '/mcp/confirm/guest/details': 'opening the confirmation page', '/mcp/confirm/guest/finish': 'saving the booking', '/mcp': 'answering ChatGPT',
+  '/mcp/confirm/guest/details': 'opening the confirmation page', '/mcp/confirm/guest/finish': 'saving the booking', '/mcp/confirm/guest/problem': 'the "not a robot" check on the confirmation page', '/mcp': 'answering ChatGPT',
   self_check: 'the daily check',
 }
 /** Runs with the five-minute schedule: one self-check a day, and one email to the owner when booking through ChatGPT breaks. */

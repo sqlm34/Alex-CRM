@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { chromium } from '@playwright/test'
 import { confirmationPage } from '../worker/mcp/confirmation'
+import { guestConfirmationPage } from '../worker/mcp/guestConfirmation'
 
 test('confirmation login uses configured SMS connection and PKCE without accepting query overrides', async () => {
   const browser = await chromium.launch({ headless: true })
@@ -88,6 +89,48 @@ test('confirmation page reviews exact details on desktop/mobile and submits only
       await page.getByRole('button', { name: 'Confirm request' }).click()
       await page.getByText('Your request is approved.', { exact: false }).waitFor()
       assert.equal(submits, 1)
+      await page.close()
+    }
+  } finally { await browser.close() }
+})
+
+test('guest page: the button wakes up after the human check, books once and shows whom to call', async () => {
+  const browser = await chromium.launch({ headless: true })
+  const visit = { customer: 'TEST Customer', phone: '+13175550142', address: '1 Civic Square, Carmel, IN', zip: '46032', date: '2027-01-13', window: '9:00 AM - 11:00 AM',
+    service: { appliance: 'Oven repair', issue: 'Does not heat' }, contactPhone: '(463) 248-8429', diagnosticFee: 'The diagnostic fee is $89.' }
+  try {
+    for (const works of [true, false]) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } }), sent: string[] = []
+      await page.route('**/*', async route => {
+        const url = new URL(route.request().url())
+        // The real script refuses ready() when it was added from code; the page must not need it.
+        if (url.host === 'challenges.cloudflare.com') return route.fulfill({ contentType: 'text/javascript', body: `window.turnstile = { ready() { throw Error('async') }, reset() {},
+          render(box, options) { ${works ? "setTimeout(() => options.callback('synthetic'), 50)" : "setTimeout(() => options['error-callback'](), 50)"}; return 'w' } }` })
+        if (route.request().method() === 'POST') {
+          sent.push(url.pathname.split('/').pop()!)
+          return route.fulfill({ contentType: 'application/json', body: JSON.stringify(url.pathname.endsWith('/details') ? visit : { confirmed: true, bookingId: 'J-TEST' }) })
+        }
+        const response = guestConfirmationPage({ TURNSTILE_SITE_KEY: 'test-only' })
+        return route.fulfill({ headers: Object.fromEntries(response.headers), body: await response.text() })
+      })
+      await page.goto('https://mcp.example/mcp/confirm/guest#intent=5e2c4f0e-3f0f-4c39-9c0e-111111111111')
+      await page.getByText('Wednesday, January 13, 2027').waitFor()
+      await page.getByRole('link', { name: '(463) 248-8429' }).waitFor()
+      const confirm = page.getByRole('button', { name: 'Confirm appointment' })
+      if (works) {
+        await confirm.click()
+        await page.getByText('Your confirmation number is J-TEST').waitFor()
+        const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Add to calendar' }).click()])
+        const { readFile } = await import('node:fs/promises')
+        const calendar = await readFile(await file.path(), 'utf8')
+        assert.match(calendar, /DTSTART:20270113T140000Z/)
+        assert.match(calendar, /DTEND:20270113T160000Z/)
+        assert.deepEqual(sent, ['details', 'finish'])
+      } else {
+        await page.getByRole('alert').filter({ hasText: '(463) 248-8429' }).waitFor()
+        assert.ok(await confirm.isDisabled())
+        assert.deepEqual(sent, ['details', 'problem'])
+      }
       await page.close()
     }
   } finally { await browser.close() }

@@ -166,6 +166,13 @@ export async function mcpRoute(request: Request, env: McpEnv, backendSource: Mcp
       if (url.pathname === '/mcp/confirm/guest/finish' && backend.finishGuest) {
         return Response.json(await backend.finishGuest(guestApprovalInput.parse(body), request), { headers })
       }
+      if (url.pathname === '/mcp/confirm/guest/problem' && backend.guestIntent) {
+        // The page could not show the human check. Only a real request counts, so nobody can raise a false alarm.
+        const { intent } = z.object({ intent: z.string().uuid() }).strict().parse(body)
+        await backend.guestIntent(intent)
+        await backend.audit(url.pathname, null, 'failed:human_check')
+        return new Response(null, { status: 204, headers })
+      }
       throw new McpError('not_found', 404)
     }
     if (url.pathname === '/mcp/intent') {
