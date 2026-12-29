@@ -25,6 +25,8 @@ const hook = `      if (url2.pathname === "/api/clients" || url2.pathname.starts
       }
 `
 const plain = stripTypeScriptTypes(readFileSync('worker/clientDirectory.ts', 'utf8')).replace(/\r\n/g, '\n').replace(/^export (?=async |function |const |class )/gm, '')
+  .replace(/(\S) {2,}/g, '$1 ').replace(/ +$/gm, '') // blanks left where the types were
+if (!plain.includes('crm_clients')) throw Error('unexpected source')
 if (/^\s*(import|export)\b/m.test(plain)) throw Error('unsupported import or export in worker/clientDirectory.ts')
 const block = `\n// Clients without orders (branch feat/workiz-clients). Owner only, own table.
 var ${name} = (() => {

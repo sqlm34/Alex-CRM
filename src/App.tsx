@@ -1006,7 +1006,7 @@ function App() {
   }, [authToken, isOwner])
 
   useEffect(() => {
-    if (!jobs.some((job) => job.id === activeId)) {
+    if (!activeId.startsWith('client:') && !jobs.some((job) => job.id === activeId)) {
       // Check again on the newest choice: an order may have been opened since this render.
       setActiveId((current) => jobs.some((job) => job.id === current) ? current : jobs[0]?.id ?? '')
     }

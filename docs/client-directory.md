@@ -15,3 +15,6 @@ With an older server the site simply shows no such clients.
 Undo: `DELETE /api/clients/import/<batch>`, or roll the Worker back; `drop table crm_clients` removes the list.
 Tests: `node --test scripts/clients.test.mjs` (or with `CLIENTS_TEST_PSQL` and no installed packages).
 No client data belongs in this repository: it is public.
+
+Site release: `scripts/clients-web-patch.mjs` puts the same change into the exact live site bundle of Dec 27, 2026 (a fresh build of
+`redesign/practical-ui` is not byte for byte the live one).
