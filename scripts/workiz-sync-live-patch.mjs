@@ -56,7 +56,7 @@ let restored = out
 for (const [, code] of hooks) restored = restored.replace(code, () => '')
 if (restored !== live) throw Error('live code changed')
 // The link and the shared helpers it imports, as one closed block, so no name can clash with the live code.
-const files = ['shared/serviceWindows.ts', 'shared/booking-text.ts', 'shared/receptionist-postal.ts', 'worker/workizSync.ts']
+const files = ['shared/serviceWindows.ts', 'shared/booking-text.ts', 'shared/receptionist-postal.ts', 'worker/blockedClients.ts', 'worker/workizSync.ts']
 const names = new Set()
 const exported = []
 const parts = files.map(file => {

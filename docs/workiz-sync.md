@@ -39,6 +39,16 @@ CRM to Workiz new, moved and canceled; Workiz to CRM new and canceled. Workiz se
   `scripts/reopen-closed-order-live-patch.mjs` (the bundle has them on one line each; the source here reads the same).
   Checked live with a test order: closed, its time still taken, opened again, canceled.
 
+## Blocked clients (NOT live, waits for the owner's yes)
+- The owner's list (CRM > Calls > Emily settings > Blocked numbers) refuses only phone calls to Emily today. With this change it also
+  refuses bookings from the website, its voice assistant and the ChatGPT plugin (`worker/blockedClients.ts`).
+- On the website a client is also known by the email of an earlier order made with a blocked number, not only by the number.
+- Workiz has no such setting for online booking (looked Dec 29). A job booked there by a blocked client is canceled at the next
+  run, never becomes a CRM order, its time is freed and the owner gets one email. If the cancel fails, the time stays held.
+- The list can't be read: bookings go on as before. The owner can still enter an order for a blocked client by hand in the CRM.
+- A new number together with a new email is a new client for every one of these checks.
+- Release: base it on the live Worker (6fe43acb on Dec 29), not on this branch, and compare the saved code as before.
+
 ## Not covered
 - Orders that started in the CRM don't follow changes made in Workiz to their copy (moved, canceled, edited), because an order
   booked on the website would then email the client. The new Workiz time is still held in the CRM.

@@ -34,6 +34,8 @@ import { manualPartExpense } from '../shared/manualPartExpense'
 import { parseServiceWindows, serviceWindowsOverlap } from '../shared/serviceWindows'
 import { googleActionsConfig, type GoogleActionsEnv } from './googleActionsConfig'
 import { allowGoogleCapture, readGoogleCaptureBody, captureGoogleAttribution, safelyProcessGoogleConversions } from './googleActions'
+import { isBlockedClient } from './blockedClients'
+import { ReceptionistError } from '../shared/receptionist'
 import { bookingPayloadHash, bookingReceiptLookup, bookingPersistenceStatements, type BookingReceipt } from './bookingPersistence'
 import { normalizeBookingSource, type BookingSource } from '../src/bookingSource'
 import { queueWorkizSync, safelySyncWorkiz, setWorkizMode, workizStatus, type Sql as WorkizSql } from './workizSync'
@@ -534,6 +536,8 @@ export default {
             return bookingWindows().filter(window => !booked.includes(window) && !unavailable.includes(window))
           },
           book: async (callId, input, channel) => {
+            // The phone filter already refuses calls from a blocked number; this covers the voice assistant on the website.
+            if (await isBlockedClient(sql as Parameters<typeof isBlockedClient>[0], [input.phone])) throw new ReceptionistError('Appointment unavailable', 409)
             const result = await createPhoneBooking(env.DATABASE_URL, {
             callId, input, channel, newJobId: createJobId(),
             expectedTestMode: env.AI_RECEPTIONIST_DEPLOYMENT !== 'production',
@@ -4117,6 +4121,7 @@ async function normalizePublicBooking(
     deviceHash: session.device_hash,
     ipHash: session.ip_hash,
     phone,
+    email,
     address,
     turnstile: { success: true },
     elapsedMs: 10000,
@@ -4377,10 +4382,12 @@ async function calculateBookingRisk(
     address,
     turnstile,
     elapsedMs,
+    email = '',
   }: {
     deviceHash: string
     ipHash: string
     phone: string | null
+    email?: string
     address: string | null
     turnstile: { success: boolean; error?: string }
     elapsedMs: number
@@ -4421,6 +4428,11 @@ async function calculateBookingRisk(
   if (recentDeviceSessions >= 5) {
     score += 25
     reasons.push('This device created too many booking sessions recently.')
+  }
+
+  if (phone && await isBlockedClient(sql as Parameters<typeof isBlockedClient>[0], [phone], email)) {
+    score += 80
+    reasons.push('The owner blocked this client.')
   }
 
   if (phone) {

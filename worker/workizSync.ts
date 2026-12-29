@@ -10,6 +10,7 @@
 import { formatTime, parseServiceWindows, timeMinutes } from '../shared/serviceWindows'
 import { customerDescription, singleZipAddress } from '../shared/booking-text'
 import { postalLocation } from '../shared/receptionist-postal'
+import { isBlockedClient } from './blockedClients'
 
 export type WorkizEnv = { WORKIZ_API_KEY?: string; RESEND_API_KEY?: string; INVOICE_FROM_EMAIL?: string; BOOKING_NOTIFY_EMAIL?: string }
 export type Sql = { query(text: string, values?: unknown[]): Promise<Record<string, unknown>[]> }
@@ -474,7 +475,7 @@ async function run(sql: Sql, { api, now = () => new Date(), alert }: SyncDeps, l
   const linked = new Set([...links.values()].flatMap(link => link.workiz_id ? [link.job_id] : []))
   const used = new Set([...links.values()].flatMap(link => link.workiz_id ? [link.workiz_id] : []))
   const summary = { workizOpen: jobs.length, matched: 0, created: 0, moved: 0, canceled: 0, failed: 0, waiting: 0, blocks: 0, timeOffAdded: 0, timeOffRemoved: 0, timeOffPending: 0, pending: [] as string[],
-    imported: 0, followed: 0, pendingImport: [] as string[], unclear: [] as string[], told: [] as string[] }
+    imported: 0, refused: 0, followed: 0, pendingImport: [] as string[], unclear: [] as string[], told: [] as string[] }
   let writes = 0
   let types: { id: string; name: string }[] | undefined
   let tech: string | undefined
@@ -540,6 +541,17 @@ async function run(sql: Sql, { api, now = () => new Date(), alert }: SyncDeps, l
     if (used.has(job.id) || markedOrder(job)) continue
     const slot = importSlot(job)
     if (!slot || slot.date < today) continue
+    if (live && await isBlockedClient(sql, jobPhones(job), String(job.clientInfo?.email ?? ''))) {
+      // Workiz can't refuse a client when they book, so the job is canceled here and never becomes a CRM order.
+      try { await cancel(job.id) } catch (error) {
+        if (error instanceof WorkizError && [401, 403, 429].includes(error.status)) throw error
+        summary.failed++
+        continue // its time stays held; the next run tries again
+      }
+      summary.refused++
+      await notify(alert, 'A blocked client booked in Workiz', `${jobClient(job) || 'A blocked client'} booked in Workiz for ${slot.date}, ${slotWindow(slot)}. The Workiz job was canceled and the time is free again. If you entered this job yourself, unblock the number in the CRM (Calls, Emily settings, Blocked numbers) first and enter it again.`)
+      continue
+    }
     const decision = importDecision(job, slot, visits, linked, before.unclear.includes(job.id))
     if (decision === 'import') imports.push({ job, slot })
     if (decision !== 'unclear') continue
