@@ -62,7 +62,7 @@ function checkFailed() {
 function loadVerification() {
   const script = document.createElement('script');
   script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-  // Not turnstile.ready(): it throws for a script added from code, and then the button never wakes up.
+  // The library's ready() throws for a script added from code, and then the button never wakes up. Render directly.
   script.onload = () => {
     try {
       widget = turnstile.render('#challenge', {sitekey:${siteKey}, callback: value => {
