@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { scheduleTimelineRows, withTimeOffDates } from '../src/schedule-time-off.ts'
+import { scheduleTimelineRows, withTimeOffDates, workizTimeOffNote } from '../src/schedule-time-off.ts'
 const jobs = [
   { id: '9', window: '9:00 AM - 11:00 AM' },
   { id: '1', window: '1:00 PM - 3:00 PM' },
@@ -23,4 +23,9 @@ test('keeps days containing just Time Off and orders AM, noon and PM correctly',
   const [day] = withTimeOffDates([], blocks)
   assert.equal(day.date, '2026-11-30')
   assert.deepEqual(ids(scheduleTimelineRows(day)), ['12am', '12pm', '2pm'])
+})
+test('only time off written by the Workiz link is explained instead of deleted', () => {
+  assert.equal(workizTimeOffNote('0b8f6c1e-7f7e-4b7a-9a53-0d7d8f1b2c3d'), '')
+  assert.match(workizTimeOffNote('workiz:2027-01-01:12:00 AM - 11:59 PM'), /Remove it in Workiz/)
+  assert.match(workizTimeOffNote('workiz:closed:2027-01-04:1:00 PM - 3:00 PM|x|'), /goes away by itself/)
 })

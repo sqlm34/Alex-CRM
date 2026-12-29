@@ -4,6 +4,7 @@ import { paymentReview } from './paymentReview'
 import { Autocomplete, useJsApiLoader } from '@react-google-maps/api'
 import { NestwiseSync } from './NestwiseSync'
 import { scheduleTimelineRows, withTimeOffDates } from './schedule-time-off'
+import { TimeOffDeleteSheet } from './TimeOffDelete'
 import { bookingCalendarFile } from '../shared/bookingCalendar'
 import { BookingConfirmationDialog } from './BookingConfirmationDialog'
 import { useBookingStep } from './useBookingStep'
@@ -502,6 +503,7 @@ function App() {
   const [priceBookLoading, setPriceBookLoading] = useState(false)
   const [priceBookError, setPriceBookError] = useState('')
   const [timeOffOpen, setTimeOffOpen] = useState(false)
+  const [timeOffToDelete, setTimeOffToDelete] = useState<AvailabilityBlock | null>(null)
   const autocompleteRef = useRef<google.maps.places.Autocomplete | null>(null)
   const knownJobIdsRef = useRef(new Set(jobs.map((job) => job.id)))
   const dirtyJobIdsRef = useRef(new Set<string>())
@@ -1832,24 +1834,13 @@ function App() {
       })
   }
 
-  const removeTimeOff = (id: string) => {
-    void deleteAvailabilityBlock(id, authToken)
-      .then(() => {
-        setAvailabilityBlocks((current) => current.filter((block) => block.id !== id))
-        void loadAvailabilityBlocks({ force: true }).catch(() => undefined)
-        showToast({
-          type: 'success',
-          message: 'Time off removed',
-        })
-      })
-      .catch((error) => {
-        showToast({
-          type: 'error',
-          message: 'Unable to remove time off',
-          detail: errorMessage(error),
-        })
-      })
-  }
+  // The sheet stays open with the reason when the server didn't delete the time off.
+  const removeTimeOff = (id: string) => deleteAvailabilityBlock(id, authToken)
+    .then(() => {
+      setAvailabilityBlocks((current) => current.filter((block) => block.id !== id))
+      showToast({ type: 'success', message: 'Time off removed' })
+    })
+    .finally(() => { void loadAvailabilityBlocks({ force: true }).catch(() => undefined) })
 
   const saveClient = (id: string) => {
     const directoryClient = directoryClients.find(client => client.id === id)
@@ -2270,7 +2261,7 @@ function App() {
       />}
       {split && page === 'job' && sideList ? <aside className="job-side-list" aria-label={sideList === 'schedule' ? 'Upcoming visits' : 'Order history'}>
         <h2>{sideList === 'schedule' ? 'Upcoming' : 'History'}</h2>
-        {sideList === 'schedule' ? <ScheduleTimeline key="side" embedded selectedId={activeId} groups={scheduleGroups} blocks={availabilityBlocks} onOpenTimeOff={openTimeOff}
+        {sideList === 'schedule' ? <ScheduleTimeline key="side" embedded selectedId={activeId} groups={scheduleGroups} blocks={availabilityBlocks} onDeleteTimeOff={setTimeOffToDelete}
           loading={jobsLoadState.loading} error={jobsLoadState.error} totalJobs={jobs.length} filteredJobs={activeScheduleJobs.length} showingSearchResults={searching}
           orderNumbers={orderNumbers} todayDate={todayDate} onOpenJob={openJob} onDoneJob={id => updateStatus(id, 'complete')} onCancelJob={id => updateStatus(id, 'canceled')} onDeleteJob={deleteOrder} />
           : <JobHistoryList jobs={jobHistory} selectedId={activeId} statusFilter={jobHistoryFilter} onChangeStatusFilter={setJobHistoryFilter} loading={jobsLoadState.loading} error={jobsLoadState.error}
@@ -2309,7 +2300,7 @@ function App() {
           <ScheduleTimeline
             groups={scheduleGroups}
             blocks={availabilityBlocks}
-            onOpenTimeOff={openTimeOff}
+            onDeleteTimeOff={setTimeOffToDelete}
             loading={jobsLoadState.loading}
             error={jobsLoadState.error}
             totalJobs={jobs.length}
@@ -2470,10 +2461,12 @@ function App() {
         <TimeOffDialog
           blocks={availabilityBlocks}
           onClose={() => setTimeOffOpen(false)}
-          onDelete={removeTimeOff}
+          onDelete={setTimeOffToDelete}
           onSave={saveTimeOff}
         />
       ) : null}
+      {timeOffToDelete ? <TimeOffDeleteSheet key={timeOffToDelete.id} block={timeOffToDelete} when={timeOffLabel(timeOffToDelete)} onDelete={removeTimeOff} errorText={errorMessage}
+        onClose={deleted => { setTimeOffToDelete(null); if (deleted) setTimeOffOpen(false) }} /> : null}
     </main>
   )
 }
@@ -5996,6 +5989,10 @@ function RemoteAttachmentPreview({
   )
 }
 
+function timeOffLabel(block: AvailabilityBlock) {
+  return `${shortDay(block.blocked_date, formatLocalDate())}, ${block.all_day ? 'all day' : plainWindows(normalizeServiceWindowValue(block.service_window || ''))}`
+}
+
 function TimeOffDialog({
   blocks,
   onClose,
@@ -6004,7 +6001,7 @@ function TimeOffDialog({
 }: {
   blocks: AvailabilityBlock[]
   onClose: () => void
-  onDelete: (id: string) => void
+  onDelete: (block: AvailabilityBlock) => void
   onSave: (date: string, allDay: boolean, windows: string[], reason: string) => void
 }) {
   const [date, setDate] = useState(formatLocalDate())
@@ -6047,7 +6044,7 @@ function TimeOffDialog({
                   <strong>{shortDay(block.blocked_date, formatLocalDate())}</strong>
                   <small>{block.all_day ? 'All day' : plainWindows(normalizeServiceWindowValue(block.service_window || ''))}</small>
                 </span>
-                <button type="button" aria-label="Delete time off" onClick={() => onDelete(block.id)}>
+                <button type="button" aria-label="Delete time off" onClick={() => onDelete(block)}>
                   <Trash2 size={16} />
                 </button>
               </article>
@@ -6075,7 +6072,7 @@ type ScheduleGroup = {
 export function ScheduleTimeline({
   groups,
   blocks = [],
-  onOpenTimeOff,
+  onDeleteTimeOff,
   loading,
   error,
   totalJobs,
@@ -6094,7 +6091,7 @@ export function ScheduleTimeline({
 }: {
   groups: ScheduleGroup[]
   blocks?: AvailabilityBlock[]
-  onOpenTimeOff?: () => void
+  onDeleteTimeOff?: (block: AvailabilityBlock) => void
   loading: boolean
   error: string
   totalJobs: number
@@ -6178,7 +6175,7 @@ export function ScheduleTimeline({
                 if ('block' in row) {
                   const { block } = row
                   return (
-                    <button type="button" className="schedule-time-off" key={`time-off:${block.id}`} onClick={onOpenTimeOff}>
+                    <button type="button" className="schedule-time-off" key={`time-off:${block.id}`} onClick={() => onDeleteTimeOff?.(block)}>
                       <CalendarOff size={22} aria-hidden="true" />
                       <span><strong>Time off</strong><small>{block.all_day ? 'All day' : plainWindows(normalizeServiceWindowValue(block.service_window || ''))}{block.reason && block.reason !== 'Time off' ? `. ${block.reason}` : ''}</small></span>
                     </button>

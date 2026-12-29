@@ -30,3 +30,10 @@ export function scheduleTimelineRows<T extends TimedJob>(group: { jobs: T[]; blo
     ...group.jobs.map(job => ({ job, start: timelineStart(job.window) } as const)),
   ].sort((a, b) => a.start - b.start)
 }
+
+/** Time the Workiz link writes itself (worker/workizSync.ts) comes back within minutes, so deleting it here would not last. */
+export function workizTimeOffNote(id: string) {
+  if (id.startsWith('workiz:closed:')) return 'You closed an order booked for this time. It stays taken until the visit was due to start, then it goes away by itself.'
+  if (id.startsWith('workiz:')) return 'This time is taken in Workiz, so it can’t be deleted here. Remove it in Workiz and it will leave the CRM in about 5 minutes.'
+  return ''
+}
