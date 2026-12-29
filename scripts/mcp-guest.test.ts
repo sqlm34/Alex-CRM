@@ -24,8 +24,9 @@ const page = async (f: Fixture, step: string, body: unknown, headers: Record<str
 }
 const finish = (intent: string) => ({ intent, device_id: 'test-device-123', started_at: Date.now() - 20000, turnstile_token: 'synthetic', website: '' })
 const intentOf = (value: any) => new URLSearchParams(new URL(value.confirmationUrl).hash.slice(1)).get('intent')!
+const keyPair = generateKeyPair('RS256') // one pair for the file: the server keeps the issuer's keys between requests
 async function signedIn() {
-  const { privateKey, publicKey } = await generateKeyPair('RS256')
+  const { privateKey, publicKey } = await keyPair
   const jwk = { ...await exportJWK(publicKey), kid: 'guest', alg: 'RS256', use: 'sig' }
   const original = globalThis.fetch
   globalThis.fetch = async () => Response.json({ keys: [jwk] })
