@@ -8060,8 +8060,7 @@ function ClientEditPage({
       <h2>Orders</h2>
       {relatedJobs.length ? null : <p className="ui-none">No orders yet</p>}
       <div className="ui-items client-jobs-list">{relatedJobs.map(job => <button type="button" className="ui-item client-order-card" key={job.id} onClick={() => onOpenJob(job.id)}>
-        <span><strong>{job.appliance || 'Appliance repair'}</strong><small>{shortDay(normalizeBookingDateValue(job.date), formatLocalDate())}, #{orderNumbers.get(job.id) || job.id}</small></span>
-        <PartMarkTags jobId={job.id} />
+        <span><strong>{job.appliance || 'Appliance repair'}</strong><small>{shortDay(normalizeBookingDateValue(job.date), formatLocalDate())}, #{orderNumbers.get(job.id) || job.id}</small><PartMarkTags jobId={job.id} /></span>
         <span className={`ui-tag ${job.status}`}>{statusLabels[job.status]}</span>
       </button>)}</div>
       <PastOrders client={client} token={historyToken} />

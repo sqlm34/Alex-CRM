@@ -37,7 +37,7 @@ for (const [anchor, text] of [
   // Upcoming, History, the orders of a client
   ['(0,W.jsx)(`span`,{className:`ui-tag booking-source-badge`,children:Vp(t)})', '(0,W.jsx)($marks.PartMarkTags,{jobId:t.id}),(0,W.jsx)(`span`,{className:`ui-tag booking-source-badge`,children:Vp(t)})'],
   ['(0,W.jsxs)(`small`,{children:[Vp(e),`, `,hx(e)]})]})', '(0,W.jsxs)(`small`,{children:[Vp(e),`, `,hx(e)]}),(0,W.jsx)($marks.PartMarkTags,{jobId:e.id})]})'],
-  ['`, #`,t.get(e.id)||e.id]})]}),', '`, #`,t.get(e.id)||e.id]})]}),(0,W.jsx)($marks.PartMarkTags,{jobId:e.id}),'],
+  ['`, #`,t.get(e.id)||e.id]})]}),', '`, #`,t.get(e.id)||e.id]}),(0,W.jsx)($marks.PartMarkTags,{jobId:e.id})]}),'],
 ]) {
   if (out.split(anchor).length !== 2) throw Error(`expected once, found ${out.split(anchor).length - 1}: ${anchor.slice(0, 90)}`)
   out = out.replace(anchor, () => text)
