@@ -175,7 +175,6 @@ try {
   await staff.reload()
   await staff.goto(`${origin}/`)
   const find = async (page, name) => {
-    if (!await page.getByText(name).first().isVisible().catch(() => false)) await page.getByRole('button', { name: /Clients|Orders|Jobs/ }).first().click()
     await page.getByText(name).first().click()
     await page.getByRole('tab', { name: 'Money' }).click()
   }
