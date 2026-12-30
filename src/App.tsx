@@ -1772,7 +1772,7 @@ function App() {
     }
   }
 
-  const updateJobSchedule = (id: string, date: string, window: string) => {
+  const updateJobSchedule = (id: string, date: string, window: string, status?: JobStatus) => {
     const previousJob = jobs.find((currentJob) => currentJob.id === id)
     if (!previousJob) return Promise.resolve(false)
     const nextDate = normalizeBookingDateValue(date)
@@ -1780,11 +1780,11 @@ function App() {
     if (!nextDate || !parseServiceWindows(nextWindow).length) return Promise.resolve(false)
     if (previousJob.date === nextDate && normalizeServiceWindowValue(previousJob.window) === nextWindow) return Promise.resolve(true)
 
-    const nextJob = { ...previousJob, date: nextDate, window: nextWindow }
+    const nextJob = { ...previousJob, date: nextDate, window: nextWindow, ...(status ? { status } : {}) }
     dirtyJobIdsRef.current.add(id)
     setJobs((current) => current.map((job) => (job.id === id ? nextJob : job)))
 
-    return syncJobPatch(id, { service_date: nextDate, service_window: nextWindow }, authToken)
+    return syncJobPatch(id, { service_date: nextDate, service_window: nextWindow, ...(status ? { status } : {}) }, authToken)
       .then((savedRow) => {
         const savedJob = savedRow ? rowToJob(savedRow) : nextJob
         if (savedJob.date !== nextDate || normalizeServiceWindowValue(savedJob.window) !== nextWindow) {
@@ -4101,7 +4101,7 @@ function JobDetails({
   onCreateInvoice: (id: string) => void
   onSendInvoice: (id: string) => void
   onSaveJobDetails: (id: string, patch: JobEditablePatch) => Promise<JobEditableSaveResult | null>
-  onScheduleChange: (id: string, date: string, window: string) => Promise<boolean>
+  onScheduleChange: (id: string, date: string, window: string, status?: JobStatus) => Promise<boolean>
   onRetryDetails: (id: string) => void
   onToast: (toast: Omit<Toast, 'id'>) => void
   priceBookItems: PriceBookItem[]
@@ -4515,11 +4515,10 @@ function JobDetails({
     }
 
     setScheduleSaving(true)
-    const saved = await onScheduleChange(activeJob.id, scheduleDate, scheduleWindow)
+    // The parts are paid and the repair moved to another day: the order is scheduled again, not on site.
+    const saved = await onScheduleChange(activeJob.id, scheduleDate, scheduleWindow, clientApproval.repairMoved(scheduleDate) ? 'scheduled' : undefined)
     setScheduleSaving(false)
     if (saved) setScheduleDialogOpen(false)
-    // The parts are paid and the repair moved to another day: the order is scheduled again, not on site.
-    if (saved && clientApproval.repairMoved(scheduleDate)) onStatusChange(activeJob.id, 'scheduled')
   }
 
   const cancelEdit = () => {

@@ -1,5 +1,5 @@
 // Puts the client signature (src/ClientApproval.tsx and its places in src/App.tsx) into the exact live site bundle of Dec 30, 2026
-// (main d9d6ab8, assets/index-hide-tests-20261230.js) without a full build. Needs the project's esbuild.
+// (main e0fbb14, assets/index-schedule-day-20261230.js) without a full build. Needs the project's esbuild.
 // node scripts/approval-web-patch.mjs <live-index.js> <live-index.css> <output.js> <output.css>
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -41,7 +41,11 @@ put('(0,W.jsxs)(`section`,{children:[(0,W.jsx)(`h2`,{children:`Payments`}),e.pay
 put('(0,W.jsx)(ps,{message:ie}),', '(0,W.jsx)(ps,{message:ie}),(0,W.jsx)($approval.ClientApprovalSheet,{approval:$cap}),')
 put('onClick:()=>{te(!1),ve(!0)},children:[(0,W.jsx)(Be,{size:21}),`Invoice`]}),', 'onClick:()=>{te(!1),ve(!0)},children:[(0,W.jsx)(Be,{size:21}),`Invoice`]}),$cap.value&&$cap.canSign?(0,W.jsxs)(`button`,{type:`button`,onClick:()=>{te(!1),$cap.setOpen(`sign`)},children:[(0,W.jsx)($approval.PenLine,{size:21}),`Client signature`]}):null,')
 put('(0,W.jsx)(`div`,{className:`ui-chips`,role:`group`,"aria-label":`Payment method`,', '(0,W.jsx)($approval.ClientApprovalHint,{approval:$cap,onOpen:jn}),(0,W.jsx)(`div`,{className:`ui-chips`,role:`group`,"aria-label":`Payment method`,')
-put('yt(!1),n&&he(!1)}', 'yt(!1),n&&he(!1),n&&$cap.repairMoved(Gt)&&o(e.id,`scheduled`)}')
+put('let n=await g(e.id,Gt,qt);', 'let n=await g(e.id,Gt,qt,$cap.repairMoved(Gt)?`scheduled`:void 0);')
+// The new day and the status go to the server in one request.
+put('Ut=(e,t,n)=>{let r=f.find(', 'Ut=(e,t,n,$status)=>{let $to=$status?{status:$status}:{},r=f.find(')
+put('let o={...r,date:i,window:a};return we.current.add(e)', 'let o={...r,date:i,window:a,...$to};return we.current.add(e)')
+put('tC(e,{service_date:i,service_window:a},u)', 'tC(e,{service_date:i,service_window:a,...$to},u)')
 put(']}):$n.map((e,t)=>(0,W.jsxs)(`button`,{className:`ui-btn${t===$n.length-1?` go`:``}`', ']}):$approval.approvalSteps($cap,e.status,$n).map((e,t,n)=>(0,W.jsxs)(`button`,{className:`ui-btn${t===n.length-1?` go`:``}`')
 put('onAmountChange:a,disabled:o=!1}){', 'onAmountChange:a,disabled:o=!1,agreedCents:$today=0}){')
 put('(0,W.jsxs)(`button`,{type:`button`,className:`back-button`,disabled:o,onClick:()=>{a((n/100).toFixed(2)),c([])}', '$today>0&&$today<n?(0,W.jsxs)(`button`,{type:`button`,className:`back-button`,disabled:o,onClick:()=>{a(($today/100).toFixed(2)),c([])},children:[`Agreed for today, `,u($today)]}):null,(0,W.jsxs)(`button`,{type:`button`,className:`back-button`,disabled:o,onClick:()=>{a((n/100).toFixed(2)),c([])}')
