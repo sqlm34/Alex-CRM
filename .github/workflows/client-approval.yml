@@ -24,7 +24,7 @@ jobs:
           (cd ../base && npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/base")
           node scripts/approval-live-patch.mjs "$RUNNER_TEMP/base/index.js" "$RUNNER_TEMP/patched.js"
           APPROVAL_WORKER="$RUNNER_TEMP/patched.js" node --test scripts/client-approval.test.mjs
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install chromium
       - name: Walk through the signature on the live site files
         run: |
           git fetch --depth 1 origin main
