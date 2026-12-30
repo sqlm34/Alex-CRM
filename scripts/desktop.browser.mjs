@@ -155,12 +155,12 @@ try {
   assert.notEqual(await number(), kept); assert.equal(await list.locator('.history-card.selected').count(), 1)
   await list.getByRole('button', { name: 'All', exact: true }).click(); await list.getByRole('button', { name: /^Upcoming/ }).click(); await list.locator('.schedule-card').nth(1).locator('.schedule-card-open').click()
   // Unsaved text is not lost by a click in the list
-  await page.getByLabel('Job text', { exact: true }).fill('Pump is worn'); await list.locator('.schedule-card').nth(3).locator('.schedule-card-open').click(); await settle(page)
-  await shot(page, 'after-unsaved')
-  const question = page.locator('dialog[open], .modal-backdrop').first()
-  assert.ok(await question.count(), 'a question about unsaved changes is expected')
-  await page.keyboard.press('Escape'); await settle(page)
-  if (await page.locator('dialog[open]').count()) await page.locator('dialog[open]').getByRole('button').first().click()
+  await page.evaluate(() => { window.asked = []; window.yes = false; window.confirm = question => { window.asked.push(question); return window.yes } })
+  const asked = () => page.evaluate(() => window.asked.splice(0))
+  await page.getByLabel('Job text', { exact: true }).fill('Pump is worn')
+  for (const leave of [() => list.locator('.schedule-card').nth(3).locator('.schedule-card-open').click(), () => menu(page, 'Clients'), () => page.locator('.side-new').click()]) {
+    await leave(); await settle(page); assert.deepEqual(await asked(), ['Discard unsaved job changes?'])
+  }
   assert.equal(await page.getByLabel('Job text', { exact: true }).inputValue(), 'Pump is worn')
   await page.locator('.job-next').getByRole('button', { name: 'Save changes' }).click(); await settle(page)
   assert.ok(await page.evaluate(() => window.writes.some(line => /^PATCH \/api\/jobs\//.test(line))))
@@ -209,7 +209,7 @@ try {
   await page.locator('.status-button').click(); await page.locator('dialog[open]').getByRole('button', { name: 'Done', exact: true }).click(); await settle(page); assert.match(await page.locator('.job-summary').innerText(), /Nadia Brandt/)
   assert.equal(await list.locator('.schedule-card-customer', { hasText: 'Nadia Brandt' }).count(), 0)
   // Deleting opens the next visit
-  await page.locator('.job-head').getByRole('button', { name: 'More actions' }).click(); await page.getByRole('button', { name: 'Delete order' }).click(); await page.waitForTimeout(700)
+  await page.locator('.job-head').getByRole('button', { name: 'More actions' }).click(); await page.evaluate(() => { window.confirm = () => true }); await page.getByRole('button', { name: 'Delete order' }).click(); await page.waitForTimeout(700)
   assert.equal(await page.locator('.job-summary h1').innerText(), await list.locator('.schedule-card.next strong').innerText())
   // Narrowing and widening the window keeps the order
   const open1 = await number(); await page.setViewportSize({ width: 800, height: 900 }); await settle(page); assert.equal(await number(), open1); assert.equal(await list.count(), 0)

@@ -56,7 +56,7 @@
 
 /* New job: who and what on the left, when on the right. */
 @container page (min-width: 760px) {
-  .new-job-page > .job-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); grid-template-rows: auto auto auto 1fr auto; column-gap: 40px; max-width: 1240px; }
+  .new-job-page > .job-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); grid-template-rows: auto auto auto 1fr auto; column-gap: 40px; max-width: 1500px; }
   .new-job-page > .job-form > * { grid-column: 1 / -1; }
   .new-job-page > .job-form > section { grid-column: 1; margin-top: 14px; }
   .new-job-page > .job-form > .new-job-schedule { grid-column: 2; grid-row: 2 / span 3; }
@@ -90,7 +90,7 @@
   .receptionist-page.with-detail .receptionist-controls { top: -16px; }
   .with-detail .receptionist-detail-screen { position: fixed; inset: 0 0 0 calc(var(--side) + var(--list)); width: auto; margin: 0; }
   .with-detail .receptionist-detail-screen > header { padding: 14px 28px 4px; }
-  .with-detail .receptionist-detail-content { padding: 6px 28px 32px; max-width: 860px; }
+  .with-detail .receptionist-detail-content { padding: 6px 28px 32px; max-width: 1080px; }
   .page-receptionist:has(> .with-detail) { background: var(--paper); }
 
   /* Emily settings, forms and lists */
