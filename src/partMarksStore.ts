@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type { PartMark, PartMarkName, PartMarks } from '../shared/partMarks'
 import { fetchPartMarks, savePartMark } from './api'
 
@@ -13,10 +14,10 @@ export function watchPartMarks(listener: () => void) {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }
-export const forgetPartMarks = () => { changes++; put(null) }
+const forgetPartMarks = () => { changes++; put(null) }
 
 /** null means the server has no marks yet: then nothing about them is shown. A failed look keeps what was shown before. */
-export async function loadPartMarks(token: string) {
+async function loadPartMarks(token: string) {
   const started = changes
   try {
     const loaded = await fetchPartMarks(token)
@@ -37,4 +38,22 @@ export async function changePartMark(jobId: string, mark: PartMarkName, on: bool
     set({ [mark]: !on })
     throw error
   } finally { saving-- }
+}
+
+/** Keeps the marks fresh while someone is signed in, also those set on another device. */
+export function usePartMarksSync(token?: string) {
+  useEffect(() => {
+    if (!token) return
+    const look = () => { if (document.visibilityState !== 'hidden') void loadPartMarks(token) }
+    look()
+    const timer = window.setInterval(look, 30_000)
+    window.addEventListener('focus', look)
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', look)
+      document.removeEventListener('visibilitychange', look)
+      forgetPartMarks()
+    }
+  }, [token])
 }

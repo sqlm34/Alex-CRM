@@ -1,26 +1,8 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import type { PartMarkName } from '../shared/partMarks'
-import { changePartMark, forgetPartMarks, loadPartMarks, partMarks, watchPartMarks } from './partMarksStore'
+import { changePartMark, partMarks, watchPartMarks } from './partMarksStore'
 
 const names: [PartMarkName, string][] = [['ordered', 'Ordered'], ['got', 'Got Parts']]
-
-/** Keeps the marks fresh while someone is signed in, also those set on another device. */
-export function usePartMarksSync(token?: string) {
-  useEffect(() => {
-    if (!token) return
-    const look = () => { if (document.visibilityState !== 'hidden') void loadPartMarks(token) }
-    look()
-    const timer = window.setInterval(look, 30_000)
-    window.addEventListener('focus', look)
-    document.addEventListener('visibilitychange', look)
-    return () => {
-      window.clearInterval(timer)
-      window.removeEventListener('focus', look)
-      document.removeEventListener('visibilitychange', look)
-      forgetPartMarks()
-    }
-  }, [token])
-}
 
 /** The marks of one order in a list. Nothing for an order without them. */
 export function PartMarkTags({ jobId }: { jobId: string }) {
