@@ -1,7 +1,6 @@
 name: Computer layout checks
-on:
-  push:
-    branches: [claude/desktop-layout]
+# Released on December 30, 2026. The live site already holds this layout, so the before/after check has nothing to compare: start by hand only.
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
