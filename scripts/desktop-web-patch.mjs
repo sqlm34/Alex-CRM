@@ -91,7 +91,8 @@ put('cn=!!te.trim();return ct?', [
 put('r.observe(e),()=>r.disconnect()},[v]);let an=', 'r.observe(e),()=>r.disconnect()},[v,D,N]);let an=')
 put('(0,W.jsx)(eC,{jobs:$hidJobs,orderNumbers:$e,client:$cdOne??at,$poToken:ut?u:void 0,onFieldChange:Ht,onOpenJob:en,onSave:Kt,onNewJob:e=>{nn(),Zt(e)}})',
   '(0,W.jsx)(eC,{jobs:$hidJobs,orderNumbers:$e,client:$cdOne??at,$poToken:ut?u:void 0,onFieldChange:Ht,onOpenJob:en,onSave:Kt,onNewJob:e=>{nn(),Zt(e)}},$open?h:void 0)')
-// Which list stays beside what is opened
+// Which list stays beside what is opened, also after an order is deleted
+put('let n=Ke.current===`job`?Pe.current:Ke.current', 'let n=Ke.current===`job`?$open||Pe.current:Ke.current')
 put('ee(Ke.current===`schedule`||Ke.current===`dashboard`?Ke.current:``)', 'ee(Ke.current===`schedule`||Ke.current===`dashboard`?Ke.current:D&&(Ke.current===`new`||Ke.current===`clientEdit`)?N:``)')
 put('Be.current=dt(`schedule`),y(`new`)', 'Be.current=dt(`schedule`),ee(`schedule`),y(`new`)')
 put('Yt=e=>{Fe.current=dt(`clients`),g(e)', 'Yt=e=>{Fe.current=dt(`clients`),D&&ee(`clients`),g(e)')

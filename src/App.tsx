@@ -1988,7 +1988,7 @@ function App() {
     const shouldDelete = window.confirm(`Delete ORDER# ${orderNumbers.get(job.id) || formatOrderNumber(1)} for ${job.customer}?`)
     if (!shouldDelete) return
 
-    const returnPage = pageRef.current === 'job' ? jobReturnPageRef.current : pageRef.current
+    const returnPage = pageRef.current === 'job' ? openList || jobReturnPageRef.current : pageRef.current
 
     setJobs((current) => current.filter((currentJob) => currentJob.id !== id))
     setActiveId((current) => {
