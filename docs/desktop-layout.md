@@ -1,6 +1,6 @@
 # The CRM on a computer
 
-Not released yet: waits for the owner's yes.
+Released December 30, 2026: `main` b950c8d (files) and e830b26 (`index.html`), on top of the Calls-open-on-All release. Undo: revert e830b26.
 
 - From 1120 px: the list (Upcoming, History, Clients, Calls) stays on the left and the open order, client, call or new job takes the rest.
   Something is always open: the next visit, the client of the order that was open, the first call. A long order stands in two or three columns.
