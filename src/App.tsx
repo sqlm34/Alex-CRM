@@ -490,7 +490,8 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [scheduleDay, setScheduleDay] = useState({ day: '', request: 0 })
   const [sideList, setSideList] = useState<'schedule' | 'dashboard' | ''>('')
-  const [waitingCalls, setWaitingCalls] = useState(0)
+  const [newCalls, setNewCalls] = useState(0)
+  const callsSeenRef = useRef({ id: '', run: 0, saving: false })
   const [query, setQuery] = useState('')
   const [form, setForm] = useState<FormState>(emptyForm)
   const [toast, setToast] = useState<Toast | null>(null)
@@ -2132,20 +2133,34 @@ function App() {
   }
 
   useEffect(() => {
-    if (!authToken || !isOwner || !configuredApiUrl) { setWaitingCalls(0); return }
+    if (!authToken || !isOwner || !configuredApiUrl) { setNewCalls(0); callsSeenRef.current.id = ''; return }
     const controller = new AbortController()
     const load = () => {
       if (document.visibilityState === 'hidden') return
+      const run = callsSeenRef.current.run
       void fetch(`${configuredApiUrl}/api/receptionist/stats`, { headers: { Authorization: `Bearer ${authToken}` }, signal: controller.signal })
-        .then(async response => response.ok ? await response.json() as { pending_callbacks?: number | string } : null)
-        .then(stats => { if (stats) setWaitingCalls(Number(stats.pending_callbacks) || 0) })
+        .then(async response => response.ok ? await response.json() as { new_calls?: number } : null)
+        .then(stats => { if (stats && run === callsSeenRef.current.run) setNewCalls(Number(stats.new_calls) || 0) })
         .catch(() => undefined)
     }
     load()
     const timer = window.setInterval(load, 300000)
     const unsubscribe = onPushSync(detail => { if (detail?.event === 'receptionist_callback' || detail?.event === 'receptionist_call') load() })
-    return () => { controller.abort(); window.clearInterval(timer); unsubscribe() }
+    document.addEventListener('visibilitychange', load)
+    return () => { controller.abort(); window.clearInterval(timer); unsubscribe(); document.removeEventListener('visibilitychange', load) }
   }, [authToken, isOwner, page])
+
+  // The Calls page is on screen with this newest call: the number starts again from zero on every device of this account.
+  const onCallsSeen = useCallback((id: string) => {
+    const seen = callsSeenRef.current
+    if (!authToken || seen.saving || seen.id === id) return
+    seen.saving = true
+    seen.run++
+    void fetch(`${configuredApiUrl}/api/receptionist/calls-seen`, { method: 'POST', headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ call_id: id }) })
+      .then(async response => { if (response.ok) { const left = await response.json() as { new_calls: number }; seen.id = id; setNewCalls(left.new_calls) } })
+      .catch(() => undefined)
+      .finally(() => { seen.saving = false; seen.run++ })
+  }, [authToken])
 
   useLayoutEffect(() => {
     document.documentElement.classList.toggle('crm-ui', !isBookingPage)
@@ -2226,7 +2241,7 @@ function App() {
             <UsersRound size={20} /><span>Clients</span>
           </button>
           {isOwner ? <button className="in-tabs" aria-current={page === 'receptionist' ? 'page' : undefined} type="button" onClick={() => goToPage('receptionist')}>
-            <Headset size={20} /><span>Calls</span>{waitingCalls ? <em>{waitingCalls}</em> : null}
+            <Headset size={20} /><span>Calls</span>{newCalls ? <em aria-label={`${newCalls} new`}>{newCalls}</em> : null}
           </button> : null}
           {isOwner ? <button aria-current={page === 'statistics' ? 'page' : undefined} type="button" onClick={() => goToPage('statistics')}>
             <ChartNoAxesColumn size={20} /><span>Statistics<small>Income, orders, calls</small></span>
@@ -2253,7 +2268,7 @@ function App() {
       {page === 'job' || page === 'new' || page === 'clientEdit' ? null : <BottomTabs
         current={page === 'schedule' || page === 'dashboard' ? 'schedule' : page === 'clients' || page === 'receptionist' ? page : 'more'}
         canSeeCalls={Boolean(isOwner)}
-        waitingCalls={waitingCalls}
+        newCalls={newCalls}
         moreOpen={menuOpen}
         onGo={goToPage}
         onNewJob={openNewJob}
@@ -2284,7 +2299,7 @@ function App() {
           <button className="ui-icon" type="button" aria-label="Back" onClick={handleAppBack}><ArrowLeft size={22} /></button>
         </header>}
 
-          {page === 'inventory' && auth?.user.role === 'owner' ? <InventoryPage token={authToken || ''}/> : page === 'receptionist' && auth?.user.role === 'owner' ? <ReceptionistPage token={authToken || ''} callId={receptionistCallId} onDetailClosed={onCallDetailClosed} onOpenJob={id => void openReceptionistRecord(id, 'job')} onOpenCustomer={id => void openReceptionistRecord(id, 'clientEdit')} /> : page === 'statistics' && auth?.user.role === 'owner' ? <StatisticsPage token={authToken} view={statisticsView} onViewChange={setStatisticsView} orderNumbers={orderNumbers} onOpenJob={id => openReceptionistRecord(id, 'job', 'statistics')} /> : page === 'dashboard' ? (
+          {page === 'inventory' && auth?.user.role === 'owner' ? <InventoryPage token={authToken || ''}/> : page === 'receptionist' && auth?.user.role === 'owner' ? <ReceptionistPage token={authToken || ''} callId={receptionistCallId} onSeen={onCallsSeen} onDetailClosed={onCallDetailClosed} onOpenJob={id => void openReceptionistRecord(id, 'job')} onOpenCustomer={id => void openReceptionistRecord(id, 'clientEdit')} /> : page === 'statistics' && auth?.user.role === 'owner' ? <StatisticsPage token={authToken} view={statisticsView} onViewChange={setStatisticsView} orderNumbers={orderNumbers} onOpenJob={id => openReceptionistRecord(id, 'job', 'statistics')} /> : page === 'dashboard' ? (
           <JobHistoryList
             jobs={jobHistory}
             statusFilter={jobHistoryFilter}

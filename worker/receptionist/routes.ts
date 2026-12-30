@@ -4,6 +4,7 @@ import { closingContext } from './conversation'
 import { inboundPhoneBlock, phoneBlockManagement } from './phone-blocks'
 import { validCallDate } from '../../shared/receptionist-calendar'
 import { deleteConversation } from './delete-conversation'
+import { markCallsSeen, newCalls } from './calls-seen'
 import { calendarDate, defaultReceptionistSettings, exactKeys, object, phoneNumber, receptionistTools, ReceptionistError, serviceEligibility, serviceRequest, textField, validateReceptionistSettings } from '../../shared/receptionist'
 import { limitedBody, retellCall, retellMetrics, verifyRetell } from './retell'
 import { AddressReviewRequired, bookingInput, verifyBookingAddress, type PhoneBooking } from './booking'
@@ -89,7 +90,12 @@ export async function receptionistRoute(request: Request, env: ReceptionistEnv, 
           avg(latency_ms) as mean_call_median_latency_ms,
           (select count(*)::int from receptionist_callbacks where status='pending') as pending_callbacks
           from receptionist_calls`)
-        return response(stats)
+        return response({ ...stats, new_calls: await newCalls(sql, actor || '') })
+      }
+      if (path === '/calls-seen' && request.method === 'POST') {
+        const input = object(JSON.parse(await limitedBody(request, 1024)))
+        exactKeys(input, ['call_id'])
+        return response(await markCallsSeen(sql, actor || '', input.call_id))
       }
       if (path === '/settings' && request.method === 'GET') {
         const rows = await sql.query('select settings,revision from receptionist_settings where singleton=true')

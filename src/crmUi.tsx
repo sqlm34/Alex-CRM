@@ -60,10 +60,10 @@ export function Sheet({ title, note, onClose, children, footer, className = '' }
 }
 
 export type TabPage = 'schedule' | 'clients' | 'receptionist'
-export function BottomTabs({ current, canSeeCalls, waitingCalls, moreOpen, onGo, onNewJob, onMore }: {
+export function BottomTabs({ current, canSeeCalls, newCalls, moreOpen, onGo, onNewJob, onMore }: {
   current: TabPage | 'more'
   canSeeCalls: boolean
-  waitingCalls: number
+  newCalls: number
   moreOpen: boolean
   onGo: (page: TabPage) => void
   onNewJob: () => void
@@ -74,7 +74,7 @@ export function BottomTabs({ current, canSeeCalls, waitingCalls, moreOpen, onGo,
     {tab('schedule', 'Schedule', <CalendarDays size={22} />)}
     {tab('clients', 'Clients', <UsersRound size={22} />)}
     <button type="button" className="new-job-tab" aria-label="New job" onClick={onNewJob}><span><Plus size={25} /></span></button>
-    {canSeeCalls ? tab('receptionist', 'Calls', <><Headset size={22} />{waitingCalls ? <em aria-label={`${waitingCalls} waiting for a call`}>{waitingCalls}</em> : null}</>) : null}
+    {canSeeCalls ? tab('receptionist', 'Calls', <><Headset size={22} />{newCalls ? <em aria-label={`${newCalls} new`}>{newCalls}</em> : null}</>) : null}
     <button type="button" aria-expanded={moreOpen} aria-current={current === 'more' || moreOpen ? 'page' : undefined} onClick={onMore}><Menu size={22} />More</button>
   </nav>
 }

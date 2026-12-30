@@ -39,7 +39,7 @@ const callResult = (call: Call) => call.support_category === 'business_solicitat
 const callTone = (call: Call) => call.job_id ? 'complete' : call.callback_status === 'pending' && call.support_category !== 'business_solicitation' ? 'warn' : ''
 const duration = (call: Call) => call.duration_ms == null ? '' : `${Math.floor(Number(call.duration_ms) / 60000)}:${String(Math.floor(Number(call.duration_ms) / 1000) % 60).padStart(2, '0')} min`
 
-export function ReceptionistPage({ token, callId = '', onDetailClosed, onOpenJob, onOpenCustomer }: { token: string; callId?: string; onDetailClosed?: () => void; onOpenJob?: (id: string) => void; onOpenCustomer?: (id: string) => void }) {
+export function ReceptionistPage({ token, callId = '', onSeen, onDetailClosed, onOpenJob, onOpenCustomer }: { token: string; callId?: string; onSeen?: (newestCallId: string) => void; onDetailClosed?: () => void; onOpenJob?: (id: string) => void; onOpenCustomer?: (id: string) => void }) {
   const [tab, setTab] = useState<Tab>('Callbacks')
   const [dateOpen, setDateOpen] = useState(false)
   // Open on the people waiting for a call; with nobody waiting, open on all calls.
@@ -152,6 +152,19 @@ export function ReceptionistPage({ token, callId = '', onDetailClosed, onOpenJob
     return () => { window.clearInterval(timer); controller.abort() }
   }, [request, diagnostics?.schemaReady])
   useEffect(() => { callbackRequest.current?.abort() }, [tab])
+  // Loaded calls count as seen while someone is at this page: a CRM left open on a computer must not clear the number on the phone.
+  const lastTouch = useRef(0)
+  useEffect(() => {
+    const touched = () => { lastTouch.current = Date.now() }
+    const events = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'focus'] as const
+    touched()
+    events.forEach(name => window.addEventListener(name, touched, { passive: true }))
+    return () => events.forEach(name => window.removeEventListener(name, touched))
+  }, [])
+  useEffect(() => {
+    const newest = calls.reduce<Call | null>((last, call) => last && Date.parse(last.started_at) >= Date.parse(call.started_at) ? last : call, null)
+    if (newest && document.visibilityState !== 'hidden' && Date.now() - lastTouch.current < 300000) onSeen?.(newest.id)
+  }, [calls, onSeen])
   useEffect(() => {
     const controller = new AbortController()
     const refresh = () => { if (document.visibilityState !== 'hidden') void load(controller.signal) }
