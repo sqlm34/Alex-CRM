@@ -6,3 +6,4 @@
 .approval-line { display: flex; justify-content: space-between; gap: 14px; padding: 3px 0; font-variant-numeric: tabular-nums; }
 .approval-line > span { min-width: 0; overflow-wrap: anywhere; }
 .approval-work { margin-top: 14px; padding: 12px 14px; border-radius: 11px; background: var(--ground); font-size: 15px; }
+.payment-modal > .approval-changed { margin: 0; }

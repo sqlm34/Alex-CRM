@@ -15,6 +15,7 @@ p { margin: 0; overflow-wrap: anywhere; }
 .small { font-size: 14px; color: var(--soft); }
 .who { margin: 6px 0 18px; color: var(--soft); }
 .sheet { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+.sheet > .small + section { margin-top: 14px; }
 .sheet > section + section, .sheet > form { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
 .found { white-space: pre-line; }
 ul { list-style: none; margin: 0; padding: 0; }
@@ -25,7 +26,7 @@ li b, .total b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .total b { font-size: 28px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; }
 .agree { font-weight: 600; }
 label { display: block; margin-top: 18px; font-size: 15px; font-weight: 600; color: var(--soft); }
-input { display: block; width: 100%; min-height: 50px; margin-top: 5px; padding: 11px 13px; border: 1px solid #cfccc2; border-radius: 11px; background: #fff; color: inherit; font: inherit; }
+input { display: block; width: 100%; min-height: 50px; margin-top: 5px; padding: 11px 13px; border: 1px solid #cfccc2; border-radius: 11px; background: #fff; color: var(--ink); font: inherit; font-size: 17px; font-weight: 500; }
 .pad-head { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font-size: 15px; font-weight: 600; color: var(--soft); }
 .pad-head button { min-height: 44px; padding: 0 4px; border: 0; background: none; color: #1c63b0; font: inherit; cursor: pointer; }
 .pad { display: block; width: 100%; border: 1px solid #cfccc2; border-radius: 11px; background: #fff; touch-action: none; cursor: crosshair; }
