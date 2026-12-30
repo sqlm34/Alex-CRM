@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../src/hiddenOrders.ts', import.meta.url), 'utf8')
 const ids = [...source.matchAll(/'((?:J-|workiz-gmail-)[^']+)'/g)].map(match => match[1])
-if (ids.length !== 13 || new Set(ids).size !== 13) throw Error('expected 13 ids')
+if (ids.length !== 14 || new Set(ids).size !== 14) throw Error('expected 14 ids')
 const live = readFileSync(process.argv[2], 'utf8')
 if (!live.includes('claude_assistant') || live.includes('$hidJobs')) throw Error('not the expected live site, or already patched')
 let out = live
