@@ -14,10 +14,11 @@ function initializer(name) {
   assert.ok(found)
   return found
 }
-for (const [page, origin, expected] of [['schedule','schedule','schedule'], ['dashboard','schedule','dashboard'], ['job','schedule','schedule'], ['job','dashboard','dashboard']]) {
-  test(`delete from ${page}, origin ${origin} returns to ${expected}`, async () => {
+// The last value is the list beside the order on a wide screen; a phone has none.
+for (const [page, origin, expected, openList = ''] of [['schedule','schedule','schedule'], ['dashboard','schedule','dashboard'], ['job','schedule','schedule'], ['job','dashboard','dashboard'], ['job','receptionist','schedule','schedule'], ['job','schedule','dashboard','dashboard']]) {
+  test(`delete from ${page}${openList && ` beside ${openList}`}, origin ${origin} returns to ${expected}`, async () => {
     const pages = [], scroll = { current: false }
-    const args = { jobs: [{ id:'test',customer:'Test' }], orderNumbers:new Map([['test','53']]), formatOrderNumber:()=> '53', window:{ confirm:()=>true }, pageRef:{current:page}, jobReturnPageRef:{current:origin}, restoreJobsScrollRef:scroll, setJobs:()=>{},setActiveId:()=>{},setPage:value=>pages.push(value),deleteJob:async()=>{},authToken:'test',activeOrderNumber:'53',showToast:()=>{},errorMessage:String }
+    const args = { openList, jobs: [{ id:'test',customer:'Test' }], orderNumbers:new Map([['test','53']]), formatOrderNumber:()=> '53', window:{ confirm:()=>true }, pageRef:{current:page}, jobReturnPageRef:{current:origin}, restoreJobsScrollRef:scroll, setJobs:()=>{},setActiveId:()=>{},setPage:value=>pages.push(value),deleteJob:async()=>{},authToken:'test',activeOrderNumber:'53',showToast:()=>{},errorMessage:String }
     const code = ts.transpileModule(`const run=${initializer('deleteOrder')};`, {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
     new Function(...Object.keys(args),code+'return run;')(...Object.values(args))('test')
     await new Promise(resolve=>queueMicrotask(resolve))

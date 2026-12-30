@@ -22,8 +22,10 @@ test('Jobs is not the startup page', () => {
 })
 
 test('manual navigation to Jobs still works', () => {
-  assert.match(appSource, /onClick=\{\(\) => goToPage\('dashboard'\)\}[\s\S]*?Jobs/)
-  assert.match(appSource, /page === 'dashboard' \? \([\s\S]*?<JobHistoryList/)
+  assert.match(appSource, /onClick=\{\(\) => showList\('dashboard'\)\}>History/)
+  assert.match(appSource, /const showList = [\s\S]{0,200}goToPage\(next\)/)
+  assert.match(appSource, /page === 'dashboard' \? historyList\(\)/)
+  assert.match(appSource, /const historyList = \(\) => <JobHistoryList/)
 })
 
 test('the menu stays one tap away on phones', () => {

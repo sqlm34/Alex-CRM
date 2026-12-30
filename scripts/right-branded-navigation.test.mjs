@@ -66,8 +66,9 @@ test('dates outside this year carry the year; money dates always do', async () =
 
 test('Schedule startup Jobs history and swipe-back behavior remain wired', () => {
   assert.match(appSource, /const \[page, setPage\] = useState<Page>\('schedule'\)/)
-  assert.match(appSource, /page === 'dashboard' \? \([\s\S]*<JobHistoryList/)
-  assert.match(appSource, /page === 'schedule' \? \([\s\S]*<ScheduleTimeline/)
+  assert.match(appSource, /const historyList = \(\) => <JobHistoryList/)
+  assert.match(appSource, /const scheduleList = \(\) => <ScheduleTimeline/)
+  assert.match(appSource, /: page === 'dashboard' \? historyList\(\) : page === 'schedule' \? scheduleList\(\) :/)
   assert.match(appSource, /const swipeBackEdgePx = 32/)
   assert.match(appSource, /deltaX >= swipeBackMinDeltaX[\s\S]*handleAppBack\(\)/)
 })
