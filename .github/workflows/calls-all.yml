@@ -1,0 +1,33 @@
+name: Calls opens on All
+on:
+  push:
+    branches: [claude/calls-open-on-all]
+permissions:
+  contents: read
+jobs:
+  live-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Live site files with the patch
+        run: |
+          git fetch --depth 1 origin main
+          mkdir -p "$RUNNER_TEMP/old" "$RUNNER_TEMP/check" && git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/old"
+          cp -r "$RUNNER_TEMP/old" "$RUNNER_TEMP/new"
+          current=$(grep -oE 'assets/index-[^"]+\.js' "$RUNNER_TEMP/old/index.html")
+          echo "live: $current"
+          # After the release the live file already has the change
+          node scripts/calls-all-web-patch.mjs "$RUNNER_TEMP/old/$current" "$RUNNER_TEMP/new/$current" || echo "ALREADY=1" >> "$GITHUB_ENV"
+          cp scripts/calls-all.browser.mjs "$RUNNER_TEMP/check/"
+          cd "$RUNNER_TEMP/check" && npm init -y >/dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-audit --no-fund @playwright/test
+      - name: Calls in a browser, patched live files
+        run: cd "$RUNNER_TEMP/check" && CHANNEL=chrome SITE="$RUNNER_TEMP/new" node calls-all.browser.mjs
+      - name: The site before the change
+        if: always() && env.ALREADY != '1'
+        run: cd "$RUNNER_TEMP/check" && CHANNEL=chrome EXPECT_OLD=1 SITE="$RUNNER_TEMP/old" node calls-all.browser.mjs
+      # Invented people only
+      - name: Pictures
+        if: always()
+        run: |
+          for picture in "$RUNNER_TEMP"/check/artifacts/calls-all/390-*.png "$RUNNER_TEMP"/check/artifacts/calls-all/1280-*.png; do echo "PICTURE $(basename "$picture")"; base64 -w 8000 "$picture"; done
+          echo "PICTURE end"

@@ -40,10 +40,8 @@ const callTone = (call: Call) => call.job_id ? 'complete' : call.callback_status
 const duration = (call: Call) => call.duration_ms == null ? '' : `${Math.floor(Number(call.duration_ms) / 60000)}:${String(Math.floor(Number(call.duration_ms) / 1000) % 60).padStart(2, '0')} min`
 
 export function ReceptionistPage({ token, callId = '', onSeen, onDetailClosed, onOpenJob, onOpenCustomer }: { token: string; callId?: string; onSeen?: (newestCallId: string) => void; onDetailClosed?: () => void; onOpenJob?: (id: string) => void; onOpenCustomer?: (id: string) => void }) {
-  const [tab, setTab] = useState<Tab>('Callbacks')
+  const [tab, setTab] = useState<Tab>('Calls')
   const [dateOpen, setDateOpen] = useState(false)
-  // Open on the people waiting for a call; with nobody waiting, open on all calls.
-  const tabChosen = useRef(Boolean(callId))
   const [calls, setCalls] = useState<Call[]>([])
   const [abandoned, setAbandoned] = useState<Call[]>([])
   const [audio, setAudio] = useState<{ id: string; url?: string; reason?: string }>({ id: '' })
@@ -113,10 +111,6 @@ export function ReceptionistPage({ token, callId = '', onSeen, onDetailClosed, o
         setBoundaryHash(loadedSettings.indianapolisBoundary ? await boundaryFingerprint(loadedSettings.indianapolisBoundary) : '')
         const loadedCalls = (await request<Call[]>('/calls?timeline=true', { signal })).filter(call => !deletedIds.current.has(call.id))
         setCalls(loadedCalls)
-        if (!tabChosen.current) {
-          tabChosen.current = true
-          if (!loadedCalls.some(call => showCallInTab(call, 'Callbacks'))) setTab('Calls')
-        }
         setAbandoned((await request<Call[]>('/abandoned?timeline=true', { signal })).filter(call => !deletedIds.current.has(call.id)))
         setStats(await request<Stats>('/stats', { signal }))
       }
@@ -255,12 +249,12 @@ export function ReceptionistPage({ token, callId = '', onSeen, onDetailClosed, o
   const isCallTab = tab === 'Calls' || tab === 'Callbacks' || tab === 'Solicitations' || tab === 'Abandoned calls'
   const callGroups = groupCallsByDate((tab === 'Abandoned calls' ? abandoned : calls.filter(call => showCallInTab(call, tab))).filter(call => !dateFilter || callDate(call.started_at) === dateFilter))
   const waiting = calls.filter(call => showCallInTab(call, 'Callbacks')).length
-  const openTab = (next: Tab) => { tabChosen.current = true; setTab(next); setSelected(null); setCallbackPhone(''); window.scrollTo({ top: 0 }) }
+  const openTab = (next: Tab) => { setTab(next); setSelected(null); setCallbackPhone(''); window.scrollTo({ top: 0 }) }
   const isMenu = tab === 'Emily settings'
   const settingsTab = settingsTabs.find(item => item.tab === tab)
   return <section className="receptionist-page" aria-label="Calls">
     <header className="page-title">
-      {isCallTab ? null : <button type="button" className="ui-icon" data-calls-back aria-label={isMenu ? 'Back to calls' : 'Back to Emily settings'} onClick={() => openTab(isMenu ? waiting ? 'Callbacks' : 'Calls' : 'Emily settings')}><ArrowLeft size={22} /></button>}
+      {isCallTab ? null : <button type="button" className="ui-icon" data-calls-back aria-label={isMenu ? 'Back to calls' : 'Back to Emily settings'} onClick={() => openTab(isMenu ? 'Calls' : 'Emily settings')}><ArrowLeft size={22} /></button>}
       <h1>{isCallTab ? 'Calls' : isMenu ? 'Emily settings' : settingsTab?.title || tab}</h1>
       <button type="button" className="ui-icon" title="Refresh" aria-label="Refresh" disabled={busy} onClick={() => void load()}><RefreshCw size={20} /></button>
       {isCallTab ? <>
