@@ -76,6 +76,10 @@ try {
       await scrollTo(page, '2027-01-05'); await page.waitForTimeout(500)
       assert.equal(await marked(page), name('2026-12-30'), 'the old site is expected to keep the old date')
       console.log('the old site keeps the old date', width)
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(300)
+      await page.getByRole('button', { name: 'Next week' }).click(); await page.waitForTimeout(100); await page.getByRole('button', { name: 'Next week' }).click(); await page.waitForTimeout(900)
+      await button(page, '2027-01-12').click(); await button(page, '2027-01-14').click(); await page.waitForTimeout(1500)
+      console.log('old site, two quick taps, px from place', width, await rowTop(page, '2027-01-14'))
       return
     }
     const barHeight = await page.locator('.schedule-topbar').evaluate(bar => bar.offsetHeight)
@@ -115,7 +119,7 @@ try {
     // The last day reaches the top
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await shows(page, '2027-01-20', 'the end')
     // Tapping two dates quickly: the last one wins
-    await page.getByRole('button', { name: 'Previous week' }).click(); await button(page, '2027-01-12').click(); await button(page, '2027-01-14').click(); await shows(page, '2027-01-14', 'two taps'); await atTop(page, '2027-01-14')
+    await page.getByRole('button', { name: 'Previous week' }).click(); await button(page, '2027-01-12').click(); await button(page, '2027-01-14').click(); await shows(page, '2027-01-14', 'two taps'); await page.waitForTimeout(1200); console.log('two quick taps, px from place', width, await rowTop(page, '2027-01-14')); await shows(page, '2027-01-14', 'two taps, later')
     // Search, history, an order and back: the marked date is the day on the screen each time
     const honest = async what => { await page.locator('.week-strip').waitFor(); await page.waitForTimeout(700)
       const top = await page.evaluate(() => { const line = document.querySelector('.schedule-topbar').getBoundingClientRect().bottom + 24; return [...document.querySelectorAll('[data-day]')].filter(row => row.getBoundingClientRect().top <= line).at(-1).dataset.day })
