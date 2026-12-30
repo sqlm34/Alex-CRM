@@ -1,0 +1,17 @@
+.client-approval > .ui-btn { width: 100%; }
+.approval-changed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; margin-bottom: 10px; padding: 9px 13px; border-radius: 11px; background: var(--amberbg); color: var(--amber); font-size: 15px; font-weight: 600; }
+.approval-ink { display: block; width: 100%; max-width: 300px; }
+.approval-ink path { fill: none; stroke: var(--navy3); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.approval-text { white-space: pre-line; }
+.approval-line { display: flex; justify-content: space-between; gap: 14px; padding: 3px 0; font-variant-numeric: tabular-nums; }
+.approval-line > span { min-width: 0; overflow-wrap: anywhere; }
+.approval-work { margin-top: 14px; padding: 12px 14px; border-radius: 11px; background: var(--ground); font-size: 15px; }
+.payment-modal > .approval-changed { margin: 0; }
+.client-approval > .ui-btn + .ui-btn { margin-top: 8px; }
+.client-approval > .approval-work { margin: 0 0 10px; }
+.client-approval > .ui-disclosure { margin-top: 10px; }
+.approval-work p { margin: 8px 0 10px; font-weight: 600; }
+.approval-work .ui-btn { width: 100%; }
+.approval-line.plan { color: var(--soft); }
+.approval-first { margin-top: 14px; }
+.ui-sheet-body > .approval-changed { margin: 14px 0 0; }

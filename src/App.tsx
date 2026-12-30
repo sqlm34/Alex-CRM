@@ -10,6 +10,7 @@ import { bookingCalendarFile } from '../shared/bookingCalendar'
 import { BookingConfirmationDialog } from './BookingConfirmationDialog'
 import { useBookingStep } from './useBookingStep'
 import { CustomerMessageSheet, useCustomerMessage } from './CustomerMessage'
+import { approvalSteps, ClientApprovalHint, ClientApprovalSection, ClientApprovalSheet, useClientApproval } from './ClientApproval'
 import { ReceiptCosts } from './ReceiptCosts'
 import { PartsVoice } from './PartsVoice'
 import { StatisticsPage } from './StatisticsPage'
@@ -51,6 +52,7 @@ import {
   Navigation,
   Package,
   Paperclip,
+  PenLine,
   Pencil,
   Phone,
   Play,
@@ -1775,7 +1777,7 @@ function App() {
     }
   }
 
-  const updateJobSchedule = (id: string, date: string, window: string) => {
+  const updateJobSchedule = (id: string, date: string, window: string, status?: JobStatus) => {
     const previousJob = jobs.find((currentJob) => currentJob.id === id)
     if (!previousJob) return Promise.resolve(false)
     const nextDate = normalizeBookingDateValue(date)
@@ -1783,11 +1785,11 @@ function App() {
     if (!nextDate || !parseServiceWindows(nextWindow).length) return Promise.resolve(false)
     if (previousJob.date === nextDate && normalizeServiceWindowValue(previousJob.window) === nextWindow) return Promise.resolve(true)
 
-    const nextJob = { ...previousJob, date: nextDate, window: nextWindow }
+    const nextJob = { ...previousJob, date: nextDate, window: nextWindow, ...(status ? { status } : {}) }
     dirtyJobIdsRef.current.add(id)
     setJobs((current) => current.map((job) => (job.id === id ? nextJob : job)))
 
-    return syncJobPatch(id, { service_date: nextDate, service_window: nextWindow }, authToken)
+    return syncJobPatch(id, { service_date: nextDate, service_window: nextWindow, ...(status ? { status } : {}) }, authToken)
       .then((savedRow) => {
         const savedJob = savedRow ? rowToJob(savedRow) : nextJob
         if (savedJob.date !== nextDate || normalizeServiceWindowValue(savedJob.window) !== nextWindow) {
@@ -4123,7 +4125,7 @@ function JobDetails({
   onCreateInvoice: (id: string) => void
   onSendInvoice: (id: string) => void
   onSaveJobDetails: (id: string, patch: JobEditablePatch) => Promise<JobEditableSaveResult | null>
-  onScheduleChange: (id: string, date: string, window: string) => Promise<boolean>
+  onScheduleChange: (id: string, date: string, window: string, status?: JobStatus) => Promise<boolean>
   onRetryDetails: (id: string) => void
   onToast: (toast: Omit<Toast, 'id'>) => void
   priceBookItems: PriceBookItem[]
@@ -4215,6 +4217,12 @@ function JobDetails({
   const scheduleLine = [shortDay(normalizeBookingDateValue(activeJob.date), formatLocalDate()), plainWindows(normalizeServiceWindowValue(activeJob.window))].filter(Boolean).join(', ')
   const scheduleDirty = scheduleDate !== activeJob.date || scheduleWindow !== activeJob.window
   const detailsReady = canUseJobDetails(activeJob)
+  const clientApproval = useClientApproval(activeJob, { items: financeItems.map(normalizeFinanceItemForSave), totalCents: financeSummary.totalCents, paidCents: financeSummary.paidCents }, authToken, detailsReady,
+    priceBookItems.find(item => item.active && item.name.trim().toLowerCase() === 'service call')?.unitPriceCents || 8900, {
+      saveItems: items => onFinanceItemsChange(activeJob.id, items.map(normalizeFinanceItemForSave)),
+      takePayment: () => openPaymentDialog(),
+      chooseDay: () => setScheduleDialogOpen(true),
+    })
   const priceBookDraftId = priceBookDraft?.id ?? ''
   const editPatch = useMemo(() => jobEditableDraftPatch(lastConfirmedSnapshot, editDraft), [editDraft, lastConfirmedSnapshot])
   const editDirty = Object.keys(editPatch).length > 0
@@ -4531,7 +4539,8 @@ function JobDetails({
     }
 
     setScheduleSaving(true)
-    const saved = await onScheduleChange(activeJob.id, scheduleDate, scheduleWindow)
+    // The parts are paid and the repair moved to another day: the order is scheduled again, not on site.
+    const saved = await onScheduleChange(activeJob.id, scheduleDate, scheduleWindow, clientApproval.repairMoved(scheduleDate) ? 'scheduled' : undefined)
     setScheduleSaving(false)
     if (saved) setScheduleDialogOpen(false)
   }
@@ -5065,6 +5074,8 @@ function JobDetails({
             }}
           />
 
+          <ClientApprovalSection approval={clientApproval} />
+
           <section>
             <h2>Payments</h2>
             {activeJob.payments.map((payment) => (
@@ -5126,8 +5137,8 @@ function JobDetails({
           {editError ? <p role="alert">{editError}</p> : null}
           <button className="ui-btn" type="button" onClick={cancelEdit} disabled={editSaving}>Cancel</button>
           <button className="ui-btn go" type="button" onClick={saveEdit} disabled={!detailsReady || editSaving}><Check size={20} />{editSaving ? 'Saving...' : 'Save changes'}</button>
-        </> : nextSteps.map((step, index) => (
-          <button key={step.label} className={`ui-btn${index === nextSteps.length - 1 ? ' go' : ''}`} type="button" onClick={step.run} disabled={step.waits && (!detailsReady || paymentBusy)}>{step.icon}{step.label}</button>
+        </> : approvalSteps(clientApproval, activeJob.status, nextSteps).map((step, index, steps) => (
+          <button key={step.label} className={`ui-btn${index === steps.length - 1 ? ' go' : ''}`} type="button" onClick={step.run} disabled={step.waits && (!detailsReady || paymentBusy)}>{step.icon}{step.label}</button>
         ))}
       </div>
 
@@ -5147,12 +5158,14 @@ function JobDetails({
           <button type="button" onClick={() => { setActionsOpen(false); setScheduleDialogOpen(true) }}><CalendarDays size={21} />Change the visit</button>
           <button type="button" disabled={!detailsReady} onClick={() => { setActionsOpen(false); customerMessage.prepare('review', activeJob) }}><Star size={21} />Ask for a review</button>
           <button type="button" disabled={!detailsReady} onClick={() => { setActionsOpen(false); setInvoicePreviewOpen(true) }}><ReceiptText size={21} />Invoice</button>
+          {clientApproval.value && clientApproval.canSign ? <button type="button" onClick={() => { setActionsOpen(false); clientApproval.setOpen('sign') }}><PenLine size={21} />Client signature</button> : null}
           {activeJob.status !== 'canceled' ? <button type="button" onClick={() => { setActionsOpen(false); onStatusChange(activeJob.id, 'canceled') }}><X size={21} />Cancel order</button> : null}
           <button type="button" className="danger" onClick={() => { setActionsOpen(false); onDelete(activeJob.id) }}><Trash2 size={21} />Delete order</button>
         </div>
       </Sheet> : null}
 
       <CustomerMessageSheet message={customerMessage} />
+      <ClientApprovalSheet approval={clientApproval} />
 
       {invoicePreviewOpen ? (
         <InvoicePreview job={activeJob} orderNumber={orderNumber} onClose={() => setInvoicePreviewOpen(false)} onCreate={() => onCreateInvoice(activeJob.id)} onSend={() => onSendInvoice(activeJob.id)} />
@@ -5273,6 +5286,7 @@ function JobDetails({
             {financeSummary.balanceCents <= 0 ? (
               <p role="status">The current invoice is fully paid. To record another payment for parts or repairs, first add those charges in Work and parts. Your previous payments will stay on this job.</p>
             ) : null}
+            <ClientApprovalHint approval={clientApproval} onOpen={closePaymentDialog} />
             <div className="ui-chips" role="group" aria-label="Payment method">
               {([{ value: 'tap', label: 'Tap to Pay' }, ...offlinePaymentMethods] as { value: OfflinePaymentMethod | 'tap'; label: string }[]).map(method => (
                 <button key={method.value} type="button" aria-pressed={paymentMethod === method.value} onClick={() => { setPaymentMethod(method.value); setPaymentError('') }}>{method.label}</button>
@@ -5286,6 +5300,7 @@ function JobDetails({
               amount={paymentAmount}
               onAmountChange={value => { setPaymentAmount(value); setPaymentError('') }}
               disabled={paymentBusy}
+              agreedCents={clientApproval.dueNow}
             />
             {paymentMethod === 'tap' ? <p className="ui-hint">{isNativeApp ? 'The client holds the card to this phone.' : 'Works in the Android app, where the phone reads the card.'}</p> : <>
             <div className="ui-two">
