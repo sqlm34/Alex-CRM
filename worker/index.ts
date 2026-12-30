@@ -18,6 +18,7 @@ import { createPhoneBooking, verifyBookingAddress } from './receptionist/booking
 import { processReceptionistPush, processReceptionistCallbackPush, processReceptionistCallPush, callStartedPushMessage, callEndedPushMessage, checkReceptionistPush, callbackPushMessage } from './receptionist/notifications'
 import { clientDirectoryRoute } from './clientDirectory'
 import { pastOrdersRoute } from './pastOrders'
+import { listPartMarks, setPartMark } from './partMarks'
 import { listJobDrafts, saveJobDraft, removeJobDraft } from './jobDrafts'
 import { ensureBookingNotificationTables } from './bookingNotificationSchema'
 import { processBookingNotifications, calendarConnected, type BookingNotificationEnv } from './bookingNotifications'
@@ -589,6 +590,16 @@ export default {
           if (mode !== 'off') await safelySyncWorkiz(sql as WorkizSql, env)
         }
         return json({ keySet: Boolean(env.WORKIZ_API_KEY), ...await workizStatus(sql as WorkizSql) }, request, env)
+      }
+
+      const partMarksMatch = url.pathname.match(/^\/api\/(?:part-marks|jobs\/([^/]+)\/part-marks)$/)
+      if (partMarksMatch) {
+        const sql = getSql(env)
+        const user = await requireAuth(request, sql)
+        const result = partMarksMatch[1]
+          ? await setPartMark(sql, request, (await requireJobAccess(sql, user, decodeURIComponent(partMarksMatch[1]))).id, user.id)
+          : await listPartMarks(sql, user)
+        return json(result.value, request, env, result.status)
       }
 
       if (url.pathname.startsWith('/api/nestwise/')) {
