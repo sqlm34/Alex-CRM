@@ -1,5 +1,6 @@
 // Walks the CRM in a real browser at computer sizes, on invented data; nothing leaves this computer.
-// BEFORE=<site folder> AFTER=<site folder> node scripts/desktop.browser.mjs   Pictures: artifacts/desktop
+// BEFORE=<site folder> AFTER=<site folder> node scripts/desktop.browser.mjs [phone|before|tour|large|walk]   Pictures: artifacts/desktop
+// The parts can run at the same time; without a name they run one after another.
 // Without BEFORE only the walk runs. On a phone both have to look the same to the pixel.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -18,10 +19,12 @@ const serve = (folder, port) => {
     try { response.writeHead(200, { 'Content-Type': types[extname(path)] || 'text/html' }).end(readFileSync(join(site, path === '/' ? 'index.html' : path))) } catch { response.writeHead(404).end() }
   }).listen(port, '127.0.0.1')
 }
-const before = process.env.BEFORE ? { url: 'http://127.0.0.1:5201', server: serve(process.env.BEFORE, 5201) } : null
-const after = { url: 'http://127.0.0.1:5202', server: serve(process.env.AFTER, 5202) }
+const parts = ['phone', 'before', 'tour', 'large', 'walk'], part = process.argv[2], runs = name => !part || part === name
+const port = 5201 + 2 * (parts.indexOf(part) + 1)
+const before = process.env.BEFORE ? { url: `http://127.0.0.1:${port}`, server: serve(process.env.BEFORE, port) } : null
+const after = { url: `http://127.0.0.1:${port + 1}`, server: serve(process.env.AFTER, port + 1) }
 const sample = sampleServer(api)
-const browser = await chromium.launch()
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL })
 const problems = []
 
 async function open(site, width, height, { role = 'owner', touch = width < 600 } = {}) {
@@ -83,13 +86,13 @@ async function tour(page, see) {
   await page.locator('.inventory-dialog').getByRole('button', { name: 'Close' }).click()
   await go(page, 'Settings'); await page.locator('.owner-page').waitFor(); await see('settings')
   if (page.viewportSize().width > 860) await page.locator('.side-new').click()
-  else { await go(page, 'Schedule'); await page.getByRole('button', { name: 'New job' }).click() }
+  else { await go(page, 'Schedule'); await page.locator('.new-job-tab').click() }
   await page.locator('.new-job-page').waitFor(); await see('new-job')
 }
 
 try {
   // The phone and a small tablet keep their look
-  if (before) for (const [width, height] of [[390, 844], [820, 1180]]) {
+  if (before && runs('phone')) for (const [width, height] of [[390, 844], [820, 1180]]) {
     const pictures = [new Map(), new Map()]
     for (const [i, site] of [before, after].entries()) {
       const page = await open(site, width, height, { touch: true })
@@ -102,12 +105,12 @@ try {
   }
 
   // Pictures of what was and what is
-  if (before) for (const [width, height] of [[1440, 900], [1920, 1080]]) {
+  if (before && runs('before')) for (const [width, height] of [[1440, 900], [1920, 1080]]) {
     const page = await open(before, width, height)
     await tour(page, name => shot(page, `before-${width}-${name}`))
     await page.context().close()
   }
-  for (const [width, height] of [[1000, 720], [1130, 720], [1366, 768], [1440, 900], [1920, 1080], [2560, 1440]]) {
+  for (const [width, height] of [...(runs('tour') ? [[1000, 720], [1130, 720], [1366, 768]] : []), ...(runs('large') ? [[1440, 900], [1920, 1080], [2560, 1440]] : [])]) {
     const page = await open(after, width, height)
     await tour(page, async name => { await shot(page, `after-${width}-${name}`); await fits(page, `${name} at ${width}`) })
     assert.deepEqual(await page.evaluate(() => window.writes.filter(line => !/heartbeat|calls-seen|past-orders\/find|offline|push-tokens/.test(line))), [], 'looking around must not save anything')
@@ -115,6 +118,7 @@ try {
     console.log('ok tour', width)
   }
 
+  if (runs('walk')) {
   const page = await open(after, 1440, 900), y = () => page.evaluate(() => scrollY)
   const list = page.locator('.job-side-list'), number = () => page.locator('.job-number').innerText()
   // Opening: the schedule on the left, the next visit already open, nothing left empty on the right
@@ -213,6 +217,10 @@ try {
 
   // A technician: no calls, statistics or stock, the schedule is the same
   const tech = await open(after, 1440, 900, { role: 'technician' }); await tech.locator('.job-summary').waitFor(); assert.equal(await tech.locator('.side-nav').getByRole('button', { name: /^Calls|^Statistics|^Inventory/ }).count(), 0); await tech.context().close()
+  }
   assert.deepEqual(problems, [])
-  console.log('ok all')
+  console.log('ok', part || 'all')
+} catch (error) {
+  for (const context of browser.contexts()) for (const page of context.pages()) await page.screenshot({ path: join(out, `failed-${part || 'all'}.png`) }).catch(() => undefined)
+  throw error
 } finally { await browser.close(); before?.server.close(); after.server.close() }
