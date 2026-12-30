@@ -1,0 +1,10 @@
+
+/* Ordered and Got Parts: the two greens of the same tags in Workiz */
+.part-marks { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.part-marks button { flex: 1; min-height: 44px; padding: 0 14px; border: 1px dashed var(--line2); border-radius: 11px; background: #fff; color: var(--soft); font-weight: 600; font-size: 15px; text-align: center; }
+.part-marks p { flex-basis: 100%; color: var(--red); font-size: 14px; }
+.crm-ui .part-marks button.part-mark[aria-pressed=true] { border-style: solid; border-color: transparent; }
+.ui-tag.part-mark.ordered.ordered, .crm-ui .part-marks button.ordered[aria-pressed=true] { background: #37d34d; color: #06290d; }
+.ui-tag.part-mark.got.got, .crm-ui .part-marks button.got[aria-pressed=true] { background: #198218; color: #fff; }
+.history-card .part-mark, .client-order-card .part-mark { margin: 5px 5px 0 0; }
+@media (min-width: 861px) { .part-marks button { flex: none; } }

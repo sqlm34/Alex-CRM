@@ -82,6 +82,9 @@ import { createPortal, flushSync } from 'react-dom'
 import './App.css'
 import './redesign.css'
 import './desktop.css'
+import './PartMarks.css'
+import { PartMarkButtons, PartMarkTags } from './PartMarks'
+import { usePartMarksSync } from './partMarksStore'
 import { isItemPricingVersion, itemSalePrice } from './itemPricing'
 import { jobSourceLabel, currentBookingSource, normalizeBookingSource, type BookingSource } from './bookingSource'
 import { bookingReferrerWithoutGoogleToken, prepareGoogleActionsAttribution } from './googleActionsAttribution'
@@ -486,6 +489,7 @@ function App() {
   const authToken = auth?.token
   const isNativeApp = Capacitor.isNativePlatform()
   const [jobs, setJobs, jobsLoadState] = useStoredJobs(authToken)
+  usePartMarksSync(authToken)
   const [activeId, setActiveId] = useState(jobs[0]?.id ?? '')
   const [page, setPage] = useState<Page>('schedule')
   const [jobHistoryFilter, setJobHistoryFilter] = useState<JobHistoryFilter>('all')
@@ -4869,6 +4873,7 @@ function JobDetails({
           <a href={`sms:${activeJob.phone}`}><MessageSquare size={22} />Text</a>
           <button type="button" disabled={!detailsReady || customerMessage.busy} onClick={() => customerMessage.prepare('eta', activeJob)}><Clock3 size={22} />ETA</button>
         </div>
+        <PartMarkButtons key={activeJob.id} jobId={activeJob.id} token={authToken} />
       </div>
 
       <div ref={tabsTopRef} />
@@ -6296,6 +6301,7 @@ export function ScheduleTimeline({
                         <span className="schedule-card-address">{next ? job.address : shortAddress(job.address)}</span>
                         <span className="schedule-card-tags">
                           {next || job.status !== 'scheduled' ? <span className={`ui-tag ${job.status}`}>{statusLabels[job.status]}</span> : null}
+                          <PartMarkTags jobId={job.id} />
                           <span className="ui-tag booking-source-badge">{jobSourceLabel(job)}</span>
                           {windows.length > 1 ? <span className="ui-tag">{windows.length} windows</span> : null}
                           <span className="ui-tag schedule-technician"><UserRound size={13} aria-label="Technician" />{scheduleTechnicianLabel(job)}</span>
@@ -6423,6 +6429,7 @@ function JobHistoryList({
                 <small>{job.customer}, {shortAddress(job.address)}</small>
                 <small>{shortDay(normalizeBookingDateValue(job.date), formatLocalDate())}, #{orderNumbers.get(job.id) || formatOrderNumber(1)}</small>
                 <small>{jobSourceLabel(job)}, {scheduleTechnicianLabel(job)}</small>
+                <PartMarkTags jobId={job.id} />
               </span>
               <span className="history-card-state">
                 <b>{job.invoice > 0 ? formatMoney(job.invoice) : ''}</b>
@@ -8097,7 +8104,7 @@ function ClientEditPage({
       <h2>Orders</h2>
       {relatedJobs.length ? null : <p className="ui-none">No orders yet</p>}
       <div className="ui-items client-jobs-list">{relatedJobs.map(job => <button type="button" className="ui-item client-order-card" key={job.id} onClick={() => onOpenJob(job.id)}>
-        <span><strong>{job.appliance || 'Appliance repair'}</strong><small>{shortDay(normalizeBookingDateValue(job.date), formatLocalDate())}, #{orderNumbers.get(job.id) || job.id}</small></span>
+        <span><strong>{job.appliance || 'Appliance repair'}</strong><small>{shortDay(normalizeBookingDateValue(job.date), formatLocalDate())}, #{orderNumbers.get(job.id) || job.id}</small><PartMarkTags jobId={job.id} /></span>
         <span className={`ui-tag ${job.status}`}>{statusLabels[job.status]}</span>
       </button>)}</div>
       <PastOrders client={client} token={historyToken} />

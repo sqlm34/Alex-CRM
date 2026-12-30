@@ -1,5 +1,6 @@
 import type { JobListRow, JobRow, PriceBookItemRow } from './supabase'
 import type { JobApprovals } from '../shared/clientApproval'
+import type { PartMark, PartMarkName, PartMarks } from '../shared/partMarks'
 
 const apiUrl = import.meta.env.VITE_API_URL as string | undefined
 
@@ -411,6 +412,24 @@ export async function declineJobApproval(jobId: string, token?: string): Promise
   const response = await fetch(`${apiUrl}/api/jobs/${encodeURIComponent(jobId)}/approval/decline`, { method: 'POST', headers: authHeaders(token), cache: 'no-store' })
   if (!response.ok) throw await parseApiError(response, 'Unable to save the declined quote')
   return (await response.json()) as JobApprovals
+}
+
+// Ordered and Got Parts on the orders. An older server without this address answers 404: then the marks are simply not offered.
+export async function fetchPartMarks(token?: string): Promise<PartMarks | null> {
+  if (!apiUrl || !token) return null
+  const response = await fetch(`${apiUrl}/api/part-marks`, { headers: authHeaders(token), cache: 'no-store' })
+  if (response.status === 404) return null
+  if (!response.ok) throw await parseApiError(response, 'Unable to load the part marks')
+  return ((await response.json()) as { marks: PartMarks }).marks
+}
+
+export async function savePartMark(jobId: string, mark: PartMarkName, on: boolean, token?: string): Promise<PartMark> {
+  if (!apiUrl || !token) throw new Error('Please sign in to change the mark')
+  const response = await fetch(`${apiUrl}/api/jobs/${encodeURIComponent(jobId)}/part-marks`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders(token) }, body: JSON.stringify({ mark, on }), cache: 'no-store',
+  })
+  if (!response.ok) throw await parseApiError(response, 'Unable to save the mark')
+  return (await response.json()) as PartMark
 }
 
 // History brought from Workiz for one client. An older server without this address answers 404: then there is simply none.
