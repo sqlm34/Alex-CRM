@@ -66,6 +66,14 @@ async function open(width, height, app = false) {
   const page = await context.newPage()
   page.setDefaultTimeout(10_000)
   if (!app) page.on('pageerror', error => problems.push(error.message))
+  else {
+    const at = Date.now(), note = text => asked.push(`${Date.now() - at} ${text}`)
+    page.on('framenavigated', frame => note(`opened ${frame.url()}`))
+    page.on('request', request => { if (request.url().startsWith(api)) note(`asks ${request.method()} ${request.url().slice(api.length)}`) })
+    page.on('requestfailed', request => note(`failed ${request.url()} ${request.failure()?.errorText}`))
+    page.on('pageerror', error => note(`page error ${error.message}`))
+    page.on('console', message => { if (message.type() === 'error') note(`console ${message.text().slice(0, 300)}`) })
+  }
   if (app) await page.addInitScript(() => {
     const reader = { enableBluetooth: { enabled: true }, getCapabilities: { stripePaymentProtocolVersion: 2, supportsExternalClientSecret: true }, collectPayment: { paymentIntentId: 'pi_invented', status: 'succeeded' } }
     window.CapacitorCustomPlatform = { name: 'android', plugins: {} }
@@ -285,7 +293,7 @@ try {
   console.log('ok', name)
 } catch (error) {
   for (const [number, page] of browser.contexts().flatMap(context => context.pages()).entries()) await page.screenshot({ path: join(out, `failed-${number}.png`) }).catch(() => {})
-  console.error('Page errors:', problems, 'Phone app:', asked.slice(-40).join('\n'))
+  console.error('Page errors:', problems, 'Phone app:', asked.slice(-120).join('\n'))
   for (const page of browser.contexts().flatMap(context => context.pages())) console.error('Money tab:', await page.locator('.job-money').innerText().catch(() => 'closed'))
   throw error
 } finally {
