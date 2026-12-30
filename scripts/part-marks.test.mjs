@@ -1,5 +1,6 @@
 // The marks Ordered and Got Parts: node --test scripts/part-marks.test.mjs   (APPROVAL_WORKER=<bundle> runs it on a patched server bundle)
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { after, before, test } from 'node:test'
 import { createLab } from './fixtures/approval-lab.mjs'
 
@@ -43,13 +44,13 @@ test('a technician sees and marks only their own orders', async () => {
   await lab.addJob('P-4')
   await lab.addJob('P-5')
   await set('P-4', 'ordered', true)
-  await lab.db.query("insert into approved_users (email, role) values ('tech@example.invalid', 'technician') on conflict (email) do update set role = 'technician'")
-  const { data } = await lab.api('POST', 'auth/register', { email: 'tech@example.invalid', name: 'Lab Technician', password: 'invented-password-only' })
-  assert.ok(data.token, JSON.stringify(data))
-  await lab.db.query("update jobs set created_by_user_id = (select id from users where email = 'tech@example.invalid') where id = 'P-5'")
-  assert.equal((await set('P-4', 'got', true, data.token)).status, 404)
-  assert.equal((await set('P-5', 'got', true, data.token)).status, 200)
-  assert.deepEqual(await list(data.token), { 'P-5': { ordered: false, got: true } })
+  const token = 'invented-technician-session'
+  await lab.db.query("insert into users (id, email, name, role) values ('tech', 'tech@example.invalid', 'Lab Technician', 'technician')")
+  await lab.db.query("insert into auth_sessions (id, user_id, token_hash, expires_at) values ('tech-session', 'tech', $1, now() + interval '1 hour')", [createHash('sha256').update(token).digest('hex')])
+  await lab.db.query("update jobs set created_by_user_id = 'tech' where id = 'P-5'")
+  assert.equal((await set('P-4', 'got', true, token)).status, 404)
+  assert.equal((await set('P-5', 'got', true, token)).status, 200)
+  assert.deepEqual(await list(token), { 'P-5': { ordered: false, got: true } })
   assert.deepEqual((await list())['P-4'], { ordered: true, got: false })
 })
 

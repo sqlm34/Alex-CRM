@@ -20,6 +20,7 @@ jobs:
       - run: npx eslint src/PartMarks.tsx src/partMarksStore.ts worker/partMarks.ts shared/partMarks.ts
       - run: node --test scripts/part-marks.test.mjs
       - name: Server bundles after the live patches, alone and with the client signature in either order
+        if: ${{ !cancelled() }}
         run: |
           git fetch --depth 1 origin feat/claude-connector && git worktree add ../base FETCH_HEAD && ln -s "$PWD/node_modules" ../base/node_modules
           git fetch --depth 1 origin claude/client-approval-signature && git worktree add ../signature FETCH_HEAD && ln -s "$PWD/node_modules" ../signature/node_modules
@@ -32,6 +33,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           for bundle in marks both other; do APPROVAL_WORKER="$RUNNER_TEMP/$bundle.js" node --test scripts/part-marks.test.mjs; done
       - name: Site files after the patches
+        if: ${{ !cancelled() }}
         run: |
           git fetch --depth 1 origin main && mkdir -p "$RUNNER_TEMP/live" && git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/live"
           cd "$RUNNER_TEMP"; here="$GITHUB_WORKSPACE/scripts/part-marks-web-patch.mjs" signature="$GITHUB_WORKSPACE/../signature/scripts/approval-web-patch.mjs"
@@ -43,6 +45,7 @@ jobs:
           if ! grep -q '\$approval' one.js; then node "$signature" one.js one.css two.js two.css; mv two.js one.js; mv two.css one.css; cp -r "$GITHUB_WORKSPACE/../signature/public/sign" all/sign; fi
           node "$here" one.js one.css "all/$js" "all/$css"
       - name: Walk
+        if: ${{ !cancelled() }}
         run: |
           APPROVAL_WORKER="$RUNNER_TEMP/marks.js" SITE="$RUNNER_TEMP/alone" node scripts/part-marks.browser.mjs alone > alone.log 2>&1 & first=$!
           APPROVAL_WORKER="$RUNNER_TEMP/both.js" SITE="$RUNNER_TEMP/all" node scripts/part-marks.browser.mjs together > together.log 2>&1 & second=$!
