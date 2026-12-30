@@ -63,3 +63,7 @@ Order: server first (an older site ignores it), then the site.
 2. Site, base the current `main` (Dec 30, 2:42 PM: e830b26): `node scripts/approval-web-patch.mjs` on its script and style files (`assets/index-desktop-20261230.js`, `assets/index-DJ1g6V8G.css`) under new file names, `index.html`
    points to them, and copy `public/sign`. Undo: revert the commit. `/booking` has its own files and is not touched.
 3. Check: orders count and hash unchanged, an old order opens, `/sign/` answers "Link not found" without a secret, one signature on a test order with the owner's yes.
+
+## Tried by the owner, Dec 30, 2026
+Test order 225 on the live CRM: the text from the phone, the client page and the finger signature all worked (signed 3:11 PM). The order
+was then canceled and hidden; the site is now main e3f12f6, `assets/index-hide-test-225-20261230.js` (undo: revert e3f12f6).
