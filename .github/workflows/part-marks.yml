@@ -2,6 +2,7 @@ name: Part marks checks
 on:
   push:
     branches: [claude/parts-marks]
+    paths-ignore: ["docs/**"]
 permissions:
   contents: read
 env:
