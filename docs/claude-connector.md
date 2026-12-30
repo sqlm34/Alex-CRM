@@ -10,6 +10,11 @@ only answers "please call" (`getBookingStatus` and `cancelBooking` need a sign-i
 An order from Claude has `booking_source_detail='claude_assistant'` and shows as "Claude" in the CRM, statistics, push and email. The Worker widens the
 column check by itself on its five-minute schedule (`allowClaudeSource`); until then such an order is saved as `mcp_assistant`.
 
+## Live since Dec 30, 2026, 7:14 AM
+Released on the owner's word. Server: Worker 3b281b69 (undo: promote 5365ce4b). Site: `main` 4d462a8, commits c5537bf and 4d462a8 (undo: revert 4d462a8, then c5537bf).
+Checked live: `/mcp` eight tools, `/mcp/claude` six with titles, the five reading tools answer, both addresses give the same open times, the CRM shows the same
+seven visits, statistics open, client data without a sign-in answers 401. No test booking was made on the live CRM. Steps 1 to 3 below are done; the next patch starts from this base.
+
 ## Release (only after the owner's yes)
 1. Server, base Worker 5365ce4b: `node scripts/claude-live-patch.mjs <live-worker.js> <output.js>`, then promote. Undo: promote 5365ce4b.
 2. Site, base `main` 9621ea8: `node scripts/claude-web-patch.mjs` on `assets/index-calls-badge-20261229.js` under a new file name, `index.html` points to it,
