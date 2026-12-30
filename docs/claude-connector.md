@@ -29,12 +29,15 @@ seven visits, statistics open, client data without a sign-in answers 401. No tes
 4. Add the address as a custom connector in the owner's Claude (with the owner's yes) and call every tool. `createBooking` only gives a link; nothing is booked until the button.
 5. Submit.
 
-## Submitted Dec 30, 2026, 7:50 AM, in review
+## Submitted Dec 30, 2026, 7:50 AM; approved 7:53 AM as a Community connector, not published yet
+The approval came by mail from the Anthropic Directory team. It goes live only when the owner presses **Publish** (status Approved in the portal). An edit of the listing before that sends it
+back for review. The slug is permanent after publication, and a connector is removed from the directory only by mail to Anthropic.
+
 The owner filled in and sent the form himself; the page said the server was sent for review. The live form had 7 steps, not the 10 of Anthropic's docs. Sent with it: support contact
 alexeasyrepair@gmail.com, categories "Commerce & Shopping" and "Other", the "tested it yourself" box left empty (`createBooking` was never run from Claude), and a note asking reviewers
 not to press Confirm appointment, because the calendar is live.
 
-While the review runs, don't change the tool list, the tool texts or the address on the live server. After approval the owner presses **Publish** on the connector's page at claude.ai/directory/manage.
+Until it is published, don't change the tool list, the tool texts or the address on the live server. After approval the owner presses **Publish** on the connector's page at claude.ai/directory/manage.
 
 ## Submission, field by field (claude.ai/directory/manage > Submit new > MCP connector)
 Checked against Anthropic's pages on Dec 30, 2026.
