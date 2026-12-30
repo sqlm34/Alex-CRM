@@ -48,7 +48,9 @@
     el('section', {}, el('h2', {}, 'What we found'), el('p', { class: 'found' }, approval.diagnosis)),
     el('section', {}, el('h2', {}, 'Repair and price'),
       el('ul', {}, ...approval.items.map(item => el('li', {}, el('span', {}, item.quantity === 1 ? item.label : `${item.label} x ${item.quantity}`), el('b', {}, money(item.amountCents))))),
-      el('div', { class: 'total' }, el('span', {}, 'Total'), el('b', {}, money(approval.totalCents)))),
+      el('div', { class: 'total' }, el('span', {}, 'Total'), el('b', {}, money(approval.totalCents))),
+      el('ul', { class: 'plan' }, ...[['Already paid', approval.paidCents], ['Due today, before the repair', approval.todayCents], ['Due when the repair is finished', approval.laterCents]]
+        .filter(([, cents]) => cents > 0).map(([label, cents]) => el('li', {}, el('span', {}, label), el('b', {}, money(cents)))))),
   ]
 
   function signaturePad() {
@@ -92,7 +94,8 @@
         ...work(approval),
         el('section', {}, el('p', {}, approval.agreement),
           svg('svg', { class: 'signature', viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `Signature of ${approval.signerName}` }, svg('path', { d: path(approval.strokes || []) })),
-          el('p', {}, el('strong', {}, approval.signerName)), el('p', { class: 'small' }, `Signed ${time}, Indianapolis time`))))
+          el('p', {}, el('strong', {}, approval.signerName)), el('p', { class: 'small' }, `Signed ${time}, Indianapolis time`)),
+        approval.paidNowCents > 0 && el('section', { class: 'plan' }, el('div', { class: 'paid-now' }, el('span', {}, 'Paid so far'), el('b', {}, money(approval.paidNowCents))))))
   }
 
   function form(approval, notice, kept) {

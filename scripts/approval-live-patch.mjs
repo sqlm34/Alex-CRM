@@ -30,12 +30,12 @@ const hook = `      if (url2.pathname.startsWith("/api/public/approval/")) {
         if (result.signed) ctx.waitUntil(${name}.sendApprovalPush(env, result.signed).catch(() => console.error("Signature notice failed")));
         return json2(result.value, request, env, result.status);
       }
-      const approvalMatch = url2.pathname.match(/^\\/api\\/jobs\\/([^/]+)\\/approval$/);
+      const approvalMatch = url2.pathname.match(/^\\/api\\/jobs\\/([^/]+)\\/approval(\\/decline)?$/);
       if (approvalMatch) {
         const sql = getSql(env);
         const user = await requireAuth(request, sql);
         const job = await requireJobAccess(sql, user, decodeURIComponent(approvalMatch[1]));
-        const result = await ${name}.staffApprovalRoute(${name}.approvalDeps(sql), request, job, user.id, () => invoiceOrderNumber(sql, user, job));
+        const result = await ${name}.staffApprovalRoute(${name}.approvalDeps(sql), request, job, user.id, () => invoiceOrderNumber(sql, user, job), Boolean(approvalMatch[2]));
         return json2(result.value, request, env, result.status);
       }
 `
@@ -44,7 +44,7 @@ export const edits = [
   ["where ($2::text = 'created' and users.role = 'owner')", "where ($2::text = 'created' and users.role = 'owner') or ($2::text = 'signed' and users.role = 'owner')"],
 ]
 const helpers = ['function getSql(env) {', 'async function requireAuth(request, sql) {', 'async function requireJobAccess(sql, user, jobId) {', 'function json2(body2, request, env, status = 200) {',
-  'async function invoiceOrderNumber(sql, user, job) {', 'function normalizeFinanceItems(value) {', 'function invoiceTotal(job) {', 'function dollarsToCents(value) {', 'function formatMoney(value) {', 'async function sendJobPush(env, {']
+  'async function invoiceOrderNumber(sql, user, job) {', 'function normalizeFinanceItems(value) {', 'function invoiceTotal(job) {', 'function paymentsTotal(payments) {', 'function dollarsToCents(value) {', 'function formatMoney(value) {', 'async function sendJobPush(env, {']
 // The Workiz link's own patch script takes everything from its title to the end of the file as the link, so this block goes before it.
 const link = '\n// CRM <-> Workiz link (branch feat/workiz-sync).'
 

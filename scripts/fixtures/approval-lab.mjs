@@ -71,6 +71,7 @@ export async function createLab() {
     const items = lines.map(item)
     await db.query('update jobs set finance_items = $2, invoice = $3 where id = $1', [id, JSON.stringify(items), items.reduce((sum, row) => sum + row.lineTotalCents, 0) / 100])
   }
+  const pay = async (id, ...cents) => { await db.query('update jobs set payments = $2 where id = $1', [id, JSON.stringify(cents.map((amount, index) => ({ id: `payment-${index}`, amountCents: amount, amount: amount / 100, method: 'zelle', paidAt: '2026-12-30T15:00:00.000Z' })))]) }
   const addJob = async (id, lines = [['Drain pump', 16500], ['Labor', 17500]], fields = {}) => {
     await db.query(
       `insert into jobs (id, customer, phone, email, address, appliance, issue, service_date, service_window, status, invoice, lat, lng, finance_items)
@@ -78,6 +79,6 @@ export async function createLab() {
       [id, fields.customer || 'Nora Whitfield', fields.status || 'in_progress'])
     await price(id, lines)
   }
-  return { db, api, token, addJob, price, pushes, blocked, handle, settle, close: async () => { await settle(); globalThis.fetch = realFetch; await db.close() } }
+  return { db, api, token, addJob, price, pay, pushes, blocked, handle, settle, close: async () => { await settle(); globalThis.fetch = realFetch; await db.close() } }
 }
 export const signature = [[[100, 200], [180, 90], [260, 210], [340, 120]], [[400, 160], [560, 150]]]

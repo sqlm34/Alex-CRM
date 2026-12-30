@@ -396,12 +396,20 @@ export async function fetchJobApprovals(jobId: string, token?: string): Promise<
   return (await response.json()) as JobApprovals
 }
 
-export async function prepareJobApproval(jobId: string, diagnosis: string, token?: string): Promise<JobApprovals> {
+export async function prepareJobApproval(jobId: string, diagnosis: string, first: string[], token?: string): Promise<JobApprovals> {
   if (!apiUrl || !token) throw new Error('Please sign in to ask for a signature')
   const response = await fetch(`${apiUrl}/api/jobs/${encodeURIComponent(jobId)}/approval`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders(token) }, body: JSON.stringify({ diagnosis }), cache: 'no-store',
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders(token) }, body: JSON.stringify({ diagnosis, first }), cache: 'no-store',
   })
   if (!response.ok) throw await parseApiError(response, 'Unable to prepare the link for the client')
+  return (await response.json()) as JobApprovals
+}
+
+/** Keeps the quote and closes the unsigned link. The order itself is changed by the caller. */
+export async function declineJobApproval(jobId: string, token?: string): Promise<JobApprovals> {
+  if (!apiUrl || !token) throw new Error('Please sign in to change the order')
+  const response = await fetch(`${apiUrl}/api/jobs/${encodeURIComponent(jobId)}/approval/decline`, { method: 'POST', headers: authHeaders(token), cache: 'no-store' })
+  if (!response.ok) throw await parseApiError(response, 'Unable to save the declined quote')
   return (await response.json()) as JobApprovals
 }
 

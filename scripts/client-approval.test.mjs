@@ -7,19 +7,21 @@ let lab
 before(async () => { lab = await createLab() })
 after(async () => { await lab?.close() })
 const diagnosis = 'The drain pump is worn out.\nWater stays in the drum.'
-const prepare = async (id, text = diagnosis) => {
-  const answer = await lab.api('POST', `jobs/${id}/approval`, { diagnosis: text }, lab.token)
+const prepare = async (id, text = diagnosis, first = []) => {
+  const answer = await lab.api('POST', `jobs/${id}/approval`, { diagnosis: text, first }, lab.token)
   assert.equal(answer.status, 200, JSON.stringify(answer.data))
   return { ...answer.data, secret: answer.data.open.url.split('#')[1] }
 }
 const view = async secret => (await lab.api('GET', `public/approval/${secret}`)).data.approval
 const sign = (secret, version, more = {}) => lab.api('POST', `public/approval/${secret}/sign`, { version, name: ' Nora  Whitfield ', signature, ...more })
+const plan = ({ paidCents, todayCents, laterCents }) => [paidCents, todayCents, laterCents]
+const decline = id => lab.api('POST', `jobs/${id}/approval/decline`, undefined, lab.token)
 const staff = async id => (await lab.api('GET', `jobs/${id}/approval`, undefined, lab.token)).data
 
 test('the client sees the diagnosis and the price, signs once, and the order keeps exactly what was signed', async () => {
   await lab.addJob('A-1')
   const job = (await lab.db.query("select * from jobs where id = 'A-1'")).rows[0]
-  assert.deepEqual(await staff('A-1'), { open: null, signed: [], current: false })
+  assert.deepEqual(await staff('A-1'), { open: null, signed: [], declined: [], current: false })
   const { open, secret } = await prepare('A-1')
   assert.match(open.url, /^https:\/\/aleksappliancerepair\.com\/sign\/#[a-z0-9]{24}$/)
   const shown = await view(secret)
@@ -27,7 +29,7 @@ test('the client sees the diagnosis and the price, signs once, and the order kee
   assert.equal(shown.diagnosis, diagnosis)
   assert.deepEqual(shown.items, [{ label: 'Drain pump', quantity: 1, amountCents: 16500 }, { label: 'Labor', quantity: 1, amountCents: 17500 }])
   assert.equal(shown.totalCents, 34000)
-  assert.match(shown.agreement, /I agree with the diagnosis and approve the repair .* total of \$340\.00\./)
+  assert.match(shown.agreement, /I agree with the diagnosis and approve the repair .* total of \$340\.00, due when the repair is finished\./)
   assert.doesNotMatch(JSON.stringify(shown), /555-0142|Sample St|client@|A-1|inside note/, 'no contact details, ids or inside notes on the public page')
 
   assert.ok((await lab.api('POST', 'push-tokens', { token: 'phone-1', platform: 'android' }, lab.token)).status < 300)
@@ -127,4 +129,76 @@ test('an order with only a total, an old one, shows that total', async () => {
   await lab.db.query("update jobs set invoice = 215.5 where id = 'A-6'")
   const { secret } = await prepare('A-6')
   assert.deepEqual((({ items, totalCents }) => ({ items, totalCents }))(await view(secret)), { items: [{ label: 'Service', quantity: 1, amountCents: 21550 }], totalCents: 21550 })
+})
+
+test('one signature holds both payments: the part today, the rest when the repair is finished', async () => {
+  await lab.addJob('P-1')
+  const { open, secret } = await prepare('P-1', diagnosis, ['item-0'])
+  assert.deepEqual(open.first, ['item-0'])
+  const shown = await view(secret)
+  assert.deepEqual(plan(shown), [0, 16500, 17500])
+  assert.match(shown.agreement, /for a total of \$340\.00: \$165\.00 due today and \$175\.00 due when the repair is finished\.$/)
+  // Ticked differently before signing: the client has to read the new split first.
+  await prepare('P-1', diagnosis, ['item-0', 'item-1'])
+  const refused = await sign(secret, shown.version)
+  assert.equal(refused.data.changed, true)
+  assert.deepEqual(plan(refused.data.approval), [0, 34000, 0])
+  assert.match(refused.data.approval.agreement, /total of \$340\.00, due today\.$/)
+  await prepare('P-1', diagnosis, ['item-0'])
+  assert.equal((await sign(secret, shown.version)).data.approval.status, 'signed')
+
+  // Taking the agreed money changes nothing in the signature, and the client's page shows what is paid.
+  await lab.pay('P-1', 16500)
+  assert.equal((await staff('P-1')).current, true)
+  const after = await view(secret)
+  assert.deepEqual([plan(after), after.paidNowCents], [[0, 16500, 17500], 16500])
+  await lab.pay('P-1', 16500, 17500)
+  assert.deepEqual([(await view(secret)).paidNowCents, (await staff('P-1')).signed[0].signed.todayCents], [34000, 16500])
+})
+
+test('a price changed after the part was paid counts that money, and a payment before signing shows a new page first', async () => {
+  await lab.addJob('P-2')
+  const first = await prepare('P-2', diagnosis, ['item-0'])
+  await sign(first.secret, (await view(first.secret)).version)
+  await lab.pay('P-2', 16500)
+  await lab.price('P-2', [['Drain pump', 16500], ['Labor', 17500], ['Drain hose', 4500]])
+  assert.equal((await staff('P-2')).current, false)
+  const next = await prepare('P-2', 'The hose is cracked too.', ['item-0', 'item-2']), shown = await view(next.secret)
+  assert.deepEqual(plan(shown), [16500, 4500, 17500])
+  assert.match(shown.agreement, /total of \$385\.00: \$165\.00 already paid, \$45\.00 due today and \$175\.00 due when the repair is finished\.$/)
+  await lab.pay('P-2', 16500, 4500)
+  const refused = await sign(next.secret, shown.version)
+  assert.equal(refused.data.changed, true)
+  assert.deepEqual(plan(refused.data.approval), [21000, 0, 17500])
+  assert.equal((await sign(next.secret, refused.data.approval.version)).data.approval.status, 'signed')
+})
+
+test('a declined quote stays saved, its link closes, and an order with money in it is left alone', async () => {
+  await lab.addJob('P-3')
+  const { secret } = await prepare('P-3', diagnosis, ['item-0'])
+  const answer = await decline('P-3')
+  assert.equal(answer.status, 200, JSON.stringify(answer.data))
+  assert.equal(answer.data.open, null)
+  assert.deepEqual([answer.data.declined.length, answer.data.declined[0].totalCents, answer.data.declined[0].quote.map(line => line.label)], [1, 34000, ['Drain pump', 'Labor']])
+  assert.deepEqual(await view(secret), { status: 'closed' })
+  // Pressed again after a lost answer: still one copy.
+  assert.equal((await decline('P-3')).data.declined.length, 1)
+  await lab.price('P-3', [['Service call', 8900]])
+  await lab.pay('P-3', 8900)
+  assert.equal((await decline('P-3')).status, 409)
+  // The client calls back a week later: the fee stays paid and the repair is signed anew.
+  await lab.price('P-3', [['Service call', 8900], ['Drain pump', 16500], ['Labor', 17500]])
+  const later = await prepare('P-3', diagnosis, ['item-0', 'item-1'])
+  assert.notEqual(later.secret, secret)
+  const shown = await view(later.secret)
+  assert.deepEqual([shown.totalCents, ...plan(shown)], [42900, 8900, 16500, 17500])
+  await sign(later.secret, shown.version)
+  assert.deepEqual((({ signed, declined, current }) => [signed.length, declined.length, current])(await staff('P-3')), [1, 1, true])
+
+  await lab.addJob('P-4')
+  assert.equal((await decline('P-4')).data.declined.length, 1, 'also without a text sent before')
+  await lab.addJob('P-5', [])
+  assert.equal((await decline('P-5')).status, 409)
+  assert.equal((await lab.api('POST', 'jobs/P-4/approval/decline')).status, 401)
+  assert.equal((await lab.api('GET', 'jobs/P-4/approval/decline', undefined, lab.token)).status, 405)
 })

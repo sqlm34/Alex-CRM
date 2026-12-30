@@ -1331,12 +1331,12 @@ export default {
         return json({ ok: true, email: job.email }, request, env)
       }
 
-      const approvalMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/approval$/)
+      const approvalMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/approval(\/decline)?$/)
       if (approvalMatch) {
         const sql = getSql(env)
         const user = await requireAuth(request, sql)
         const job = await requireJobAccess(sql, user, decodeURIComponent(approvalMatch[1]))
-        const result = await staffApprovalRoute(approvalDeps(sql), request, job, user.id, () => invoiceOrderNumber(sql, user, job))
+        const result = await staffApprovalRoute(approvalDeps(sql), request, job, user.id, () => invoiceOrderNumber(sql, user, job), Boolean(approvalMatch[2]))
         return json(result.value, request, env, result.status)
       }
 
@@ -5975,8 +5975,12 @@ function approvalDeps(sql: ReturnType<typeof neon>): ApprovalDeps {
     work: value => {
       const job = value as JobPayload
       const totalCents = dollarsToCents(invoiceTotal(job))
-      const items = normalizeFinanceItems(job.finance_items).map(item => ({ label: item.label || 'Service', quantity: item.quantity ?? 1, amountCents: item.lineTotalCents || 0 }))
-      return { items: items.length ? items : [{ label: 'Service', quantity: 1, amountCents: totalCents }], totalCents }
+      const rows = normalizeFinanceItems(job.finance_items)
+      const items = rows.map(item => ({ label: item.label || 'Service', quantity: item.quantity ?? 1, amountCents: item.lineTotalCents || 0 }))
+      return {
+        items: items.length ? items : [{ label: 'Service', quantity: 1, amountCents: totalCents }],
+        lines: rows.map(item => ({ id: item.id, cents: item.lineTotalCents || 0 })), totalCents, paidCents: dollarsToCents(paymentsTotal(job.payments)),
+      }
     },
   }
 }

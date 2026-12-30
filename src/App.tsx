@@ -10,7 +10,7 @@ import { bookingCalendarFile } from '../shared/bookingCalendar'
 import { BookingConfirmationDialog } from './BookingConfirmationDialog'
 import { useBookingStep } from './useBookingStep'
 import { CustomerMessageSheet, useCustomerMessage } from './CustomerMessage'
-import { ClientApprovalHint, ClientApprovalSection, ClientApprovalSheet, useClientApproval } from './ClientApproval'
+import { approvalSteps, ClientApprovalHint, ClientApprovalSection, ClientApprovalSheet, useClientApproval } from './ClientApproval'
 import { ReceiptCosts } from './ReceiptCosts'
 import { PartsVoice } from './PartsVoice'
 import { StatisticsPage } from './StatisticsPage'
@@ -4193,7 +4193,12 @@ function JobDetails({
   const scheduleLine = [shortDay(normalizeBookingDateValue(activeJob.date), formatLocalDate()), plainWindows(normalizeServiceWindowValue(activeJob.window))].filter(Boolean).join(', ')
   const scheduleDirty = scheduleDate !== activeJob.date || scheduleWindow !== activeJob.window
   const detailsReady = canUseJobDetails(activeJob)
-  const clientApproval = useClientApproval(activeJob, { items: financeItems, totalCents: financeSummary.totalCents }, authToken, detailsReady)
+  const clientApproval = useClientApproval(activeJob, { items: financeItems.map(normalizeFinanceItemForSave), totalCents: financeSummary.totalCents, paidCents: financeSummary.paidCents }, authToken, detailsReady,
+    priceBookItems.find(item => item.active && item.name.trim().toLowerCase() === 'service call')?.unitPriceCents || 8900, {
+      saveItems: items => onFinanceItemsChange(activeJob.id, items.map(normalizeFinanceItemForSave)),
+      takePayment: () => openPaymentDialog(),
+      chooseDay: () => setScheduleDialogOpen(true),
+    })
   const priceBookDraftId = priceBookDraft?.id ?? ''
   const editPatch = useMemo(() => jobEditableDraftPatch(lastConfirmedSnapshot, editDraft), [editDraft, lastConfirmedSnapshot])
   const editDirty = Object.keys(editPatch).length > 0
@@ -4513,6 +4518,8 @@ function JobDetails({
     const saved = await onScheduleChange(activeJob.id, scheduleDate, scheduleWindow)
     setScheduleSaving(false)
     if (saved) setScheduleDialogOpen(false)
+    // The parts are paid and the repair moved to another day: the order is scheduled again, not on site.
+    if (saved && clientApproval.repairMoved(scheduleDate)) onStatusChange(activeJob.id, 'scheduled')
   }
 
   const cancelEdit = () => {
@@ -5107,8 +5114,8 @@ function JobDetails({
           {editError ? <p role="alert">{editError}</p> : null}
           <button className="ui-btn" type="button" onClick={cancelEdit} disabled={editSaving}>Cancel</button>
           <button className="ui-btn go" type="button" onClick={saveEdit} disabled={!detailsReady || editSaving}><Check size={20} />{editSaving ? 'Saving...' : 'Save changes'}</button>
-        </> : nextSteps.map((step, index) => (
-          <button key={step.label} className={`ui-btn${index === nextSteps.length - 1 ? ' go' : ''}`} type="button" onClick={step.run} disabled={step.waits && (!detailsReady || paymentBusy)}>{step.icon}{step.label}</button>
+        </> : approvalSteps(clientApproval, activeJob.status, nextSteps).map((step, index, steps) => (
+          <button key={step.label} className={`ui-btn${index === steps.length - 1 ? ' go' : ''}`} type="button" onClick={step.run} disabled={step.waits && (!detailsReady || paymentBusy)}>{step.icon}{step.label}</button>
         ))}
       </div>
 
@@ -5128,7 +5135,7 @@ function JobDetails({
           <button type="button" onClick={() => { setActionsOpen(false); setScheduleDialogOpen(true) }}><CalendarDays size={21} />Change the visit</button>
           <button type="button" disabled={!detailsReady} onClick={() => { setActionsOpen(false); customerMessage.prepare('review', activeJob) }}><Star size={21} />Ask for a review</button>
           <button type="button" disabled={!detailsReady} onClick={() => { setActionsOpen(false); setInvoicePreviewOpen(true) }}><ReceiptText size={21} />Invoice</button>
-          {clientApproval.value && financeSummary.totalCents > 0 ? <button type="button" onClick={() => { setActionsOpen(false); clientApproval.setOpen(true) }}><PenLine size={21} />Client signature</button> : null}
+          {clientApproval.value && clientApproval.canSign ? <button type="button" onClick={() => { setActionsOpen(false); clientApproval.setOpen('sign') }}><PenLine size={21} />Client signature</button> : null}
           {activeJob.status !== 'canceled' ? <button type="button" onClick={() => { setActionsOpen(false); onStatusChange(activeJob.id, 'canceled') }}><X size={21} />Cancel order</button> : null}
           <button type="button" className="danger" onClick={() => { setActionsOpen(false); onDelete(activeJob.id) }}><Trash2 size={21} />Delete order</button>
         </div>
@@ -5270,6 +5277,7 @@ function JobDetails({
               amount={paymentAmount}
               onAmountChange={value => { setPaymentAmount(value); setPaymentError('') }}
               disabled={paymentBusy}
+              agreedCents={clientApproval.dueNow}
             />
             {paymentMethod === 'tap' ? <p className="ui-hint">{isNativeApp ? 'The client holds the card to this phone.' : 'Works in the Android app, where the phone reads the card.'}</p> : <>
             <div className="ui-two">
