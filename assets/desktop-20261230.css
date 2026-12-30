@@ -1,0 +1,121 @@
+/* The CRM on a computer: uses the whole width. Phones never match any rule here. */
+.side-toggle { display: none; }
+
+@media (min-width: 861px) {
+  html.crm-ui { --side: 228px; }
+  html.crm-ui.side-small { --side: 72px; }
+  .crm-ui .workspace { min-width: 0; }
+
+  /* Side menu and its folded form: a column of icons, the name shows beside an icon under the mouse or the keyboard focus. */
+  .crm-ui .sidebar { overflow-x: hidden; scrollbar-width: none; }
+  .sidebar-head { gap: 6px; }
+  .brand-button { flex: 1; min-width: 0; font-size: 15px; }
+  .side-toggle { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 9px; color: #b8c7da; }
+  .side-toggle:hover { background: #ffffff14; color: #fff; }
+  .side-small .sidebar-head { flex-direction: column; padding: 0 0 2px; }
+  .side-small .brand-button { flex: none; }
+  .side-small .brand-button > span:last-child, .side-small .session-card > span { display: none; }
+  .side-small :is(.side-new, .side-nav button, .session-actions button) { position: relative; justify-content: center; gap: 0; width: 48px; min-height: 48px; padding: 0; }
+  .side-small :is(.side-new, .session-actions button) { font-size: 0; }
+  .side-small .session-card { padding: 0; }
+  .side-small .side-nav em { position: absolute; top: 3px; right: 2px; }
+  .side-small .side-nav span { position: fixed; left: calc(var(--side) + 6px); z-index: 60; padding: 7px 12px; border-radius: 9px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 8px 22px #11233d40; white-space: nowrap; pointer-events: none; opacity: 0; }
+  .side-small .side-nav button:is(:hover, :focus-visible) span { opacity: 1; }
+
+  /* Single lists use the width there is. */
+  .schedule-topbar, .schedule-timeline, .job-history-list, .inventory-page, .statistics-page, .receptionist-page { max-width: none; }
+  .page-clients > .clients-page, .page-clientEdit > .client-edit-page, .new-job-page, .owner-page, .job-detail { max-width: none; }
+
+  /* Order, client and new job: columns as soon as there is room for them. */
+  .crm-ui .workspace:is(.page-job, .page-clientEdit, .page-new, .page-owner) { container: page / inline-size; }
+  .job-tabs button { flex: 0 1 170px; }
+}
+
+@container page (min-width: 700px) {
+  .job-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); column-gap: 28px; align-content: start; }
+  .job-summary > * { grid-column: 1; }
+  .job-summary > .job-quick { grid-column: 2; grid-row: 1 / span 4; align-self: start; margin: 2px 0 14px; }
+  .job-summary > p:last-of-type { margin-bottom: 14px; }
+}
+@container page (min-width: 780px) {
+  .job-detail > .job-form, .job-detail > .job-money { columns: 3 340px; column-gap: 40px; padding-top: 6px; }
+  .job-detail > .job-form > section, .job-detail > .job-money > section { break-inside: avoid; margin-top: 0; padding-top: 16px; }
+  .job-detail > .job-money > .money-due { padding-top: 16px; }
+  .crm-ui .job-money > .job-costs .receipt-add-controls { top: 16px; }
+  .job-detail > .job-money > :is(.money-due, .ui-meter, .ui-row) { break-inside: avoid; break-after: avoid; }
+  .attachments-gallery .attachment-gallery-list { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .job-files > .attachments-gallery > .job-quick { max-width: 480px; }
+  /* Client: orders on the left, contact details on the right. Settings: people on the left, prices and connections on the right. */
+  .client-edit-page, .owner-page { columns: 2; column-gap: 40px; }
+  .client-edit-page > :is(h1, .client-address, .job-quick), .owner-page > :is(h1, .account-card) { column-span: all; }
+  .client-edit-page > h2:has(+ .client-edit-panel), .owner-page > h2:has(+ .price-book-settings) { break-before: column; }
+  .client-edit-page > .job-quick { max-width: 560px; }
+  .client-edit-page > h2, .owner-page > h2 { margin-top: 0; }
+  .owner-page > .price-book-settings + h2 { margin-top: 16px; }
+}
+
+/* New job: who and what on the left, when on the right. */
+@container page (min-width: 760px) {
+  .new-job-page > .job-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); grid-template-rows: auto auto auto 1fr auto; column-gap: 40px; max-width: 1500px; }
+  .new-job-page > .job-form > * { grid-column: 1 / -1; }
+  .new-job-page > .job-form > section { grid-column: 1; margin-top: 14px; }
+  .new-job-page > .job-form > .new-job-schedule { grid-column: 2; grid-row: 2 / span 3; }
+  .new-job-page > .job-form > .job-next { align-self: end; }
+}
+
+
+@media (min-width: 1120px) {
+  html.crm-ui { --list: clamp(390px, 28vw, 520px); }
+  .job-side-list { position: fixed; z-index: 3; left: var(--side); top: 0; bottom: 0; width: var(--list); overflow-y: auto; overscroll-behavior: contain; background: var(--ground); border-right: 1px solid var(--line2); scrollbar-width: thin; }
+  .job-side-list .schedule-topbar { padding: 16px 16px 8px; }
+  .job-side-list .schedule-timeline { padding: 0 16px 28px; }
+  .job-side-list .schedule-day-group:last-child { min-height: calc(100svh - var(--topbar-height, 0px) - 28px); }
+  .job-side-list .job-history-status-filters { padding: 4px 16px 12px; }
+  .job-side-list .job-history-list { margin: 0 16px 28px; }
+  .job-side-list .clients-page { padding: 0 16px 28px; }
+  .job-side-list .clients-page > .page-title { padding-top: 16px; }
+  .job-side-list .client-search-row { position: sticky; top: 0; z-index: 2; background: var(--ground); padding: 4px 0 8px; margin-bottom: -8px; }
+  .job-side-list .ui-item[aria-current=true], .receptionist-call-card[aria-current=true] { background: var(--bluebg); box-shadow: inset 3px 0 0 var(--navy); }
+  .crm-ui .workspace.with-side-list { margin-left: calc(var(--side) + var(--list)); }
+  .with-side-list:is(.beside-schedule, .beside-dashboard) .job-head > [aria-label=Back] { display: none; }
+  .with-side-list:is(.beside-schedule, .beside-dashboard) .job-number { padding-left: 10px; }
+  .page-clientEdit.with-side-list > .back-topbar, .page-new.with-side-list > .back-topbar { display: none; }
+  .crm-ui .workspace.page-clientEdit { background: var(--paper); }
+  .page-clientEdit.with-side-list > .client-edit-page, .page-new.with-side-list > .new-job-page { padding-top: 20px; }
+  .page-new.with-side-list .job-form { min-height: calc(100svh - 20px); }
+
+  /* Calls: the list and the open call side by side. */
+  .crm-ui .workspace.page-receptionist { transform: none; }
+  .receptionist-page.with-detail { position: fixed; top: 0; bottom: 0; left: var(--side); width: var(--list); overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px 28px; background: var(--ground); border-right: 1px solid var(--line2); scrollbar-width: thin; }
+  .receptionist-page.with-detail .receptionist-controls { top: -16px; }
+  .with-detail .receptionist-detail-screen { position: fixed; inset: 0 0 0 calc(var(--side) + var(--list)); width: auto; margin: 0; }
+  .with-detail .receptionist-detail-screen > header { padding: 14px 28px 4px; }
+  .with-detail .receptionist-detail-content { padding: 6px 28px 32px; max-width: 1080px; }
+  .page-receptionist:has(> .with-detail) { background: var(--paper); }
+
+  /* Emily settings, forms and lists */
+  .receptionist-body > .ui-items:has(> button.ui-item) { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; background: none; border: 0; border-radius: 0; }
+  .receptionist-body > .ui-items > button.ui-item { background: #fff; border: 1px solid var(--line); border-radius: 14px; }
+  .receptionist-metrics { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .receptionist-page > .receptionist-body > .receptionist-form { max-width: none; }
+  .receptionist-body > .receptionist-form > label { max-width: 760px; }
+  .receptionist-body > .receptionist-form > .ui-btn { justify-self: start; min-width: 260px; }
+  .receptionist-body > .receptionist-form fieldset { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px 28px; }
+  .receptionist-body > .receptionist-form fieldset > :not(label) { grid-column: 1 / -1; }
+
+  /* Inventory: one line per part, read across like a table. */
+  .inventory-page { grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); align-items: center; }
+  .inventory-page > * { grid-column: 1 / -1; }
+  .inventory-page > .client-search-row { grid-column: 1; }
+  .inventory-page > .ui-seg { grid-column: 2; }
+  .inventory-part > span:not(.inventory-part-stock) { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0 20px; align-items: center; }
+  .inventory-part > span:not(.inventory-part-stock) small { font-size: 15px; }
+  .ui-item > .inventory-part-stock { grid-template-columns: 60px 100px 60px; align-items: center; justify-items: end; gap: 12px; }
+  .inventory-part-stock small { font-size: 15px; }
+
+  /* Statistics and settings */
+  .statistics-cards { display: block; columns: 3 430px; column-gap: 16px; }
+  .statistics-card { break-inside: avoid; margin-bottom: 16px; }
+  .statistics-hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 18px; }
+  .statistics-hero span { flex: 1 0 100%; }
+}
