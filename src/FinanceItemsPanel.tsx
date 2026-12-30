@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, Archive, BookOpen, ChevronRight, Minus, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import type { FinanceItem, PriceBookItem } from './App'
@@ -20,6 +20,8 @@ type Props = {
   onBookOpened?: () => void
   backRef: RefObject<(() => boolean) | null>
   normalizeItem: (item: Partial<FinanceItem>) => FinanceItem
+  /** Paid, Part paid or Refund under the price of a line. */
+  tags: (id: string) => ReactNode
   onCommit: (items: FinanceItem[]) => Promise<boolean>
   onManageCatalog: (item: PriceBookItem | null, opener: HTMLElement) => void
   onArchiveCatalog: (item: PriceBookItem) => void
@@ -157,7 +159,7 @@ export function FinanceItemsPanel(props: Props) {
         setDraft({ ...item }); setExisting(true); setView('detail'); setError('')
       }}>
         <span>{item.label || 'Item'}<small>{item.quantity ?? 1} × {money(item.unitPriceCents ?? Math.round(item.amount * 100))}{item.discountCents ? `, discount ${money(item.discountCents)}` : ''}{item.taxable ? ', taxable' : ''}</small></span>
-        <b>{money(item.lineTotalCents ?? Math.round(item.amount * 100))}</b>
+        <span className="line-money"><b>{money(item.lineTotalCents ?? Math.round(item.amount * 100))}</b>{props.tags(item.id)}</span>
         <ChevronRight size={20} aria-hidden="true" />
       </button>)}
       {!items.length && <p className="ui-none">Add labor, the service call or parts from your price book.</p>}

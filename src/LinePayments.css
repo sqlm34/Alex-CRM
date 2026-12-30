@@ -1,0 +1,6 @@
+
+/* Paid, Part paid and Refund on the lines of Work and parts */
+.ui-line > .line-money { flex: none; display: grid; justify-items: end; gap: 3px; font-variant-numeric: tabular-nums; }
+.payment-item-options em.ui-tag { font-style: normal; }
+.payment-item-options label:has(input:disabled) > span { color: var(--soft); }
+.crm-ui .payment-for { display: block; min-height: 32px; padding: 2px 0; color: var(--blue); font-size: 14px; font-weight: 600; text-align: left; overflow-wrap: anywhere; }

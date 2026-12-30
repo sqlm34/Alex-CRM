@@ -1,6 +1,7 @@
 import type { JobListRow, JobRow, PriceBookItemRow } from './supabase'
 import type { JobApprovals } from '../shared/clientApproval'
 import type { PartMark, PartMarkName, PartMarks } from '../shared/partMarks'
+import type { PaidLine, PaymentLines } from '../shared/linePayments'
 
 const apiUrl = import.meta.env.VITE_API_URL as string | undefined
 
@@ -430,6 +431,24 @@ export async function savePartMark(jobId: string, mark: PartMarkName, on: boolea
   })
   if (!response.ok) throw await parseApiError(response, 'Unable to save the mark')
   return (await response.json()) as PartMark
+}
+
+// Which lines a payment was for. An older server without this address answers 404: then only what is certain without it is marked.
+export async function fetchPaymentLines(jobId: string, token?: string): Promise<PaymentLines | null> {
+  if (!apiUrl || !token) return null
+  const response = await fetch(`${apiUrl}/api/jobs/${encodeURIComponent(jobId)}/payment-lines`, { headers: authHeaders(token), cache: 'no-store' })
+  if (response.status === 404) return null
+  if (!response.ok) throw await parseApiError(response, 'Unable to load what the payments were for')
+  return (await response.json()) as PaymentLines
+}
+
+export async function savePaymentLines(jobId: string, payment: string, lines: PaidLine[], token?: string): Promise<PaymentLines> {
+  if (!apiUrl || !token) throw new Error('Please sign in to change the payment')
+  const response = await fetch(`${apiUrl}/api/jobs/${encodeURIComponent(jobId)}/payment-lines`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders(token) }, body: JSON.stringify({ payment, lines }), cache: 'no-store',
+  })
+  if (!response.ok) throw await parseApiError(response, 'Unable to save what the payment was for')
+  return (await response.json()) as PaymentLines
 }
 
 // History brought from Workiz for one client. An older server without this address answers 404: then there is simply none.

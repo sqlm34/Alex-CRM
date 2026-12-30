@@ -90,7 +90,7 @@ import { jobSourceLabel, currentBookingSource, normalizeBookingSource, type Book
 import { bookingReferrerWithoutGoogleToken, prepareGoogleActionsAttribution } from './googleActionsAttribution'
 import { capturePublicGoogleActionsAttribution } from './api'
 import { FinanceItemsPanel } from './FinanceItemsPanel'
-import { PaymentAmountFields } from './PaymentAmountFields'
+import { LineTags, PaymentAmountFields, paymentEnd, PaymentFor, useLinePayments } from './LinePayments'
 import { compatibleImageBlob, compatibleImageFile } from './heicImages'
 import { StripeCapabilitiesDiagnostic } from './StripeCapabilitiesDiagnostic'
 import {
@@ -4227,6 +4227,7 @@ function JobDetails({
       takePayment: () => openPaymentDialog(),
       chooseDay: () => setScheduleDialogOpen(true),
     })
+  const linePayments = useLinePayments(activeJob, financeItems.map(normalizeFinanceItemForSave), financeSummary.balanceCents, authToken, detailsReady)
   const priceBookDraftId = priceBookDraft?.id ?? ''
   const editPatch = useMemo(() => jobEditableDraftPatch(lastConfirmedSnapshot, editDraft), [editDraft, lastConfirmedSnapshot])
   const editDirty = Object.keys(editPatch).length > 0
@@ -4506,6 +4507,7 @@ function JobDetails({
         return
       }
       closePaymentDialog()
+      linePayments.expect(amountCents)
       onCollectTapToPay(activeJob.id, amountCents / 100)
       return
     }
@@ -4514,6 +4516,7 @@ function JobDetails({
       return
     }
 
+    linePayments.expect(amountCents)
     const saved = await onRegisterOfflinePayment(activeJob.id, {
       amountCents,
       method: paymentMethod,
@@ -4523,6 +4526,7 @@ function JobDetails({
       idempotencyKey: paymentIdempotencyKey,
     })
     if (saved) closePaymentDialog()
+    else linePayments.forget()
   }
 
   const submitVoidPayment = async (event: FormEvent<HTMLFormElement>) => {
@@ -5070,6 +5074,7 @@ function JobDetails({
             openBook={addWorkRequested}
             onBookOpened={clearAddWork}
             normalizeItem={normalizeFinanceItemForSave}
+            tags={id => <LineTags state={linePayments.states[id]} />}
             onCommit={(items) => onFinanceItemsChange(activeJob.id, items)}
             onManageCatalog={(item, opener) => openPriceBookEditor(item || emptyPriceBookDraft(), opener)}
             onArchiveCatalog={onArchivePriceBookItem}
@@ -5087,8 +5092,9 @@ function JobDetails({
               <article className={`ui-line payment-entry ${payment.status === 'voided' ? 'voided' : ''}`} key={payment.id}>
                 {payment.source === 'offline' ? <Banknote size={22} aria-hidden="true" /> : <CreditCard size={22} aria-hidden="true" />}
                 <span>
-                  {payment.method || 'Payment'}{payment.reference ? ` ${payment.reference}` : ''}{payment.status === 'voided' ? ', voided' : ''}
+                  {payment.method || 'Payment'}{payment.reference ? ` ${payment.reference}` : ''}{paymentEnd(payment, linePayments)}
                   <small>{formatPaymentDate(payment.createdAt)}{payment.note ? `. ${payment.note}` : ''}</small>
+                  <PaymentFor lines={linePayments} paymentId={payment.id} disabled={paymentBusy} />
                 </span>
                 <b>{formatMoney(payment.amount)}</b>
                 {isOwner && payment.source === 'offline' && payment.status !== 'voided' ? (
@@ -5102,6 +5108,7 @@ function JobDetails({
               </article>
             ))}
             {activeJob.payments.length ? null : <p className="ui-none">No payments yet</p>}
+            {linePayments.problem ? <p role="alert">{linePayments.problem}</p> : null}
           </section>
 
           {isOwner ? <section className="job-costs">
@@ -5298,14 +5305,14 @@ function JobDetails({
               ))}
             </div>
             <PaymentAmountFields
+              lines={linePayments}
               totalCents={financeSummary.totalCents}
               paidCents={financeSummary.paidCents}
-              balanceCents={financeSummary.balanceCents}
-              items={financeItems.map(item => ({ id: item.id, label: item.label, cents: normalizeFinanceItemForSave(item).lineTotalCents || 0 }))}
               amount={paymentAmount}
               onAmountChange={value => { setPaymentAmount(value); setPaymentError('') }}
               disabled={paymentBusy}
               agreedCents={clientApproval.dueNow}
+              agreedIds={clientApproval.value?.signed[0]?.first}
             />
             {paymentMethod === 'tap' ? <p className="ui-hint">{isNativeApp ? 'The client holds the card to this phone.' : 'Works in the Android app, where the phone reads the card.'}</p> : <>
             <div className="ui-two">

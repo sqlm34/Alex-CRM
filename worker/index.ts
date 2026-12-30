@@ -20,6 +20,7 @@ import { clientDirectoryRoute } from './clientDirectory'
 import { pastOrdersRoute } from './pastOrders'
 import { publicApprovalRoute, staffApprovalRoute, type ApprovalDeps } from './clientApproval'
 import { listPartMarks, setPartMark } from './partMarks'
+import { paymentLinesRoute } from './paymentLines'
 import { listJobDrafts, saveJobDraft, removeJobDraft } from './jobDrafts'
 import { ensureBookingNotificationTables } from './bookingNotificationSchema'
 import { processBookingNotifications, calendarConnected, type BookingNotificationEnv } from './bookingNotifications'
@@ -600,6 +601,14 @@ export default {
         const result = partMarksMatch[1]
           ? await setPartMark(sql, request, (await requireJobAccess(sql, user, decodeURIComponent(partMarksMatch[1]))).id, user.id)
           : await listPartMarks(sql, user)
+        return json(result.value, request, env, result.status)
+      }
+
+      const paymentLinesMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/payment-lines$/)
+      if (paymentLinesMatch) {
+        const sql = getSql(env)
+        const user = await requireAuth(request, sql)
+        const result = await paymentLinesRoute(sql, request, await requireJobAccess(sql, user, decodeURIComponent(paymentLinesMatch[1])), user.id)
         return json(result.value, request, env, result.status)
       }
 

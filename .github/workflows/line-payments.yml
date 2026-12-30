@@ -1,0 +1,96 @@
+name: Paid lines checks
+on:
+  push:
+    branches: [claude/line-paid-marks]
+permissions:
+  contents: read
+env:
+  BROWSER_CHANNEL: chrome
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -b
+      - run: npx eslint src/LinePayments.tsx src/FinanceItemsPanel.tsx worker/paymentLines.ts shared/linePayments.ts
+      - run: node --test scripts/line-payments.test.mjs
+      - name: Server bundles after the live patches, with the client signature, and with the part marks in either order
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch --depth 1 origin feat/claude-connector && git worktree add ../base FETCH_HEAD && ln -s "$PWD/node_modules" ../base/node_modules
+          (cd ../base && npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/base")
+          here="$PWD/scripts"; cd "$RUNNER_TEMP"
+          node "$here/approval-live-patch.mjs" base/index.js signature.js
+          node "$here/line-payments-live-patch.mjs" signature.js lines.js
+          node "$here/part-marks-live-patch.mjs" signature.js marks.js && node "$here/line-payments-live-patch.mjs" marks.js both.js
+          node "$here/part-marks-live-patch.mjs" lines.js other.js
+          cd "$GITHUB_WORKSPACE"
+          for bundle in lines both other; do APPROVAL_WORKER="$RUNNER_TEMP/$bundle.js" node --test scripts/line-payments.test.mjs; done
+          for test in client-approval part-marks; do APPROVAL_WORKER="$RUNNER_TEMP/both.js" node --test "scripts/$test.test.mjs"; done
+      - name: Site files after the patches
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch --depth 1 origin main && mkdir -p "$RUNNER_TEMP/live" && git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/live"
+          here="$PWD/scripts"; cd "$RUNNER_TEMP"
+          js=$(grep -o 'assets/index-[^"]*js' live/index.html) css=$(grep -o 'assets/index-[^"]*css' live/index.html)
+          cp -r live alone && node "$here/line-payments-web-patch.mjs" "live/$js" "live/$css" "alone/$js" "alone/$css"
+          cp -r live marked; if ! grep -q '\$marks' "live/$js"; then node "$here/part-marks-web-patch.mjs" "live/$js" "live/$css" "marked/$js" "marked/$css"; fi
+          cp -r marked all && node "$here/line-payments-web-patch.mjs" "marked/$js" "marked/$css" "all/$js" "all/$css"
+      - name: Walk
+        if: ${{ !cancelled() }}
+        run: |
+          APPROVAL_WORKER="$RUNNER_TEMP/lines.js" SITE="$RUNNER_TEMP/alone" node scripts/line-payments.browser.mjs alone > alone.log 2>&1 & first=$!
+          APPROVAL_WORKER="$RUNNER_TEMP/both.js" SITE="$RUNNER_TEMP/all" node scripts/line-payments.browser.mjs together > together.log 2>&1 & second=$!
+          status=0; wait $first || status=1; wait $second || status=1
+          cat alone.log together.log; exit $status
+      - name: The walk of the part marks on the same files
+        if: ${{ !cancelled() }}
+        run: APPROVAL_WORKER="$RUNNER_TEMP/both.js" SITE="$RUNNER_TEMP/all" node scripts/part-marks.browser.mjs together
+      # Invented people and prices only. Printed as text, so they can be read where GitHub's file storage is out of reach.
+      - name: Pictures
+        if: always()
+        run: |
+          for picture in artifacts/line-payments/*/*.png; do echo "PICTURE $(basename "$(dirname "$picture")")-$(basename "$picture")"; base64 -w 8000 "$picture"; done
+          echo "PICTURE end"
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: The same walk on a build of the source
+        run: |
+          VITE_API_URL=https://alex-crm-api.alexeasyrepair.workers.dev VITE_NESTWISE_SYNC_UI=true npx vite build --outDir "$RUNNER_TEMP/built"
+          SITE="$RUNNER_TEMP/built" node scripts/line-payments.browser.mjs source
+  everything-else:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: webhook_test
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: webhook_test
+        ports: ['55439:5432']
+        options: >-
+          --health-cmd "pg_isready -U webhook_test -d webhook_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          GOOGLE_ACTIONS_TEST_PORT: '55439'
+          STRIPE_WEBHOOK_TEST_PORT: '55439'
