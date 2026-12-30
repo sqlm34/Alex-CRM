@@ -9,6 +9,7 @@ import { bookingCalendarFile } from '../shared/bookingCalendar'
 import { BookingConfirmationDialog } from './BookingConfirmationDialog'
 import { useBookingStep } from './useBookingStep'
 import { CustomerMessageSheet, useCustomerMessage } from './CustomerMessage'
+import { ClientApprovalHint, ClientApprovalSection, ClientApprovalSheet, useClientApproval } from './ClientApproval'
 import { ReceiptCosts } from './ReceiptCosts'
 import { PartsVoice } from './PartsVoice'
 import { StatisticsPage } from './StatisticsPage'
@@ -50,6 +51,7 @@ import {
   Navigation,
   Package,
   Paperclip,
+  PenLine,
   Pencil,
   Phone,
   Play,
@@ -4188,6 +4190,7 @@ function JobDetails({
   const scheduleLine = [shortDay(normalizeBookingDateValue(activeJob.date), formatLocalDate()), plainWindows(normalizeServiceWindowValue(activeJob.window))].filter(Boolean).join(', ')
   const scheduleDirty = scheduleDate !== activeJob.date || scheduleWindow !== activeJob.window
   const detailsReady = canUseJobDetails(activeJob)
+  const clientApproval = useClientApproval(activeJob, { items: financeItems, totalCents: financeSummary.totalCents }, authToken, detailsReady)
   const priceBookDraftId = priceBookDraft?.id ?? ''
   const editPatch = useMemo(() => jobEditableDraftPatch(lastConfirmedSnapshot, editDraft), [editDraft, lastConfirmedSnapshot])
   const editDirty = Object.keys(editPatch).length > 0
@@ -5038,6 +5041,8 @@ function JobDetails({
             }}
           />
 
+          <ClientApprovalSection approval={clientApproval} />
+
           <section>
             <h2>Payments</h2>
             {activeJob.payments.map((payment) => (
@@ -5120,12 +5125,14 @@ function JobDetails({
           <button type="button" onClick={() => { setActionsOpen(false); setScheduleDialogOpen(true) }}><CalendarDays size={21} />Change the visit</button>
           <button type="button" disabled={!detailsReady} onClick={() => { setActionsOpen(false); customerMessage.prepare('review', activeJob) }}><Star size={21} />Ask for a review</button>
           <button type="button" disabled={!detailsReady} onClick={() => { setActionsOpen(false); setInvoicePreviewOpen(true) }}><ReceiptText size={21} />Invoice</button>
+          {clientApproval.value && financeSummary.totalCents > 0 ? <button type="button" onClick={() => { setActionsOpen(false); clientApproval.setOpen(true) }}><PenLine size={21} />Client signature</button> : null}
           {activeJob.status !== 'canceled' ? <button type="button" onClick={() => { setActionsOpen(false); onStatusChange(activeJob.id, 'canceled') }}><X size={21} />Cancel order</button> : null}
           <button type="button" className="danger" onClick={() => { setActionsOpen(false); onDelete(activeJob.id) }}><Trash2 size={21} />Delete order</button>
         </div>
       </Sheet> : null}
 
       <CustomerMessageSheet message={customerMessage} />
+      <ClientApprovalSheet approval={clientApproval} />
 
       {invoicePreviewOpen ? (
         <InvoicePreview job={activeJob} orderNumber={orderNumber} onClose={() => setInvoicePreviewOpen(false)} onCreate={() => onCreateInvoice(activeJob.id)} onSend={() => onSendInvoice(activeJob.id)} />
@@ -5246,6 +5253,7 @@ function JobDetails({
             {financeSummary.balanceCents <= 0 ? (
               <p role="status">The current invoice is fully paid. To record another payment for parts or repairs, first add those charges in Work and parts. Your previous payments will stay on this job.</p>
             ) : null}
+            <ClientApprovalHint approval={clientApproval} onOpen={closePaymentDialog} />
             <div className="ui-chips" role="group" aria-label="Payment method">
               {([{ value: 'tap', label: 'Tap to Pay' }, ...offlinePaymentMethods] as { value: OfflinePaymentMethod | 'tap'; label: string }[]).map(method => (
                 <button key={method.value} type="button" aria-pressed={paymentMethod === method.value} onClick={() => { setPaymentMethod(method.value); setPaymentError('') }}>{method.label}</button>

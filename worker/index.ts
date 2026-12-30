@@ -18,6 +18,7 @@ import { createPhoneBooking, verifyBookingAddress } from './receptionist/booking
 import { processReceptionistPush, processReceptionistCallbackPush, processReceptionistCallPush, callStartedPushMessage, callEndedPushMessage, checkReceptionistPush, callbackPushMessage } from './receptionist/notifications'
 import { clientDirectoryRoute } from './clientDirectory'
 import { pastOrdersRoute } from './pastOrders'
+import { publicApprovalRoute, staffApprovalRoute, type ApprovalDeps } from './clientApproval'
 import { listJobDrafts, saveJobDraft, removeJobDraft } from './jobDrafts'
 import { ensureBookingNotificationTables } from './bookingNotificationSchema'
 import { processBookingNotifications, calendarConnected, type BookingNotificationEnv } from './bookingNotifications'
@@ -600,6 +601,13 @@ export default {
         if (request.method === 'POST' && result.status >= 200 && result.status < 300 && dispatchAllowed(env))
           ctx.waitUntil(safelyDispatchNestwise(sql, env))
         return json(result.body, request, env, result.status)
+      }
+
+      if (url.pathname.startsWith('/api/public/approval/')) {
+        const sql = getSql(env)
+        const result = await publicApprovalRoute(approvalDeps(sql), request, url.pathname)
+        if (result.signed) ctx.waitUntil(sendApprovalPush(env, result.signed).catch(() => console.error('Signature notice failed')))
+        return json(result.value, request, env, result.status)
       }
 
       if (url.pathname === '/api/public/booking/config' && request.method === 'GET') {
@@ -1321,6 +1329,15 @@ export default {
         const invoiceNumber = await invoiceOrderNumber(sql, user, job)
         await sendInvoiceEmail(env, job, invoiceNumber)
         return json({ ok: true, email: job.email }, request, env)
+      }
+
+      const approvalMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/approval$/)
+      if (approvalMatch) {
+        const sql = getSql(env)
+        const user = await requireAuth(request, sql)
+        const job = await requireJobAccess(sql, user, decodeURIComponent(approvalMatch[1]))
+        const result = await staffApprovalRoute(approvalDeps(sql), request, job, user.id, () => invoiceOrderNumber(sql, user, job))
+        return json(result.value, request, env, result.status)
       }
 
       const partsMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/parts(\/models|\/scan|\/search(?:\/[^/]+)?)?$/)
@@ -5951,6 +5968,24 @@ async function sendReceptionistPush(env: Env) {
   })
 }
 
+/** The client's page lists the same lines and the same total as the invoice. Item descriptions stay inside the CRM, as on the invoice. */
+function approvalDeps(sql: ReturnType<typeof neon>): ApprovalDeps {
+  return {
+    sql: sql as unknown as ApprovalDeps['sql'],
+    work: value => {
+      const job = value as JobPayload
+      const totalCents = dollarsToCents(invoiceTotal(job))
+      const items = normalizeFinanceItems(job.finance_items).map(item => ({ label: item.label || 'Service', quantity: item.quantity ?? 1, amountCents: item.lineTotalCents || 0 }))
+      return { items: items.length ? items : [{ label: 'Service', quantity: 1, amountCents: totalCents }], totalCents }
+    },
+  }
+}
+
+async function sendApprovalPush(env: Env, { jobId, signerName, totalCents }: { jobId: string; signerName: string; totalCents: number }) {
+  const [job] = (await getSql(env).query('select * from jobs where id = $1 limit 1', [jobId])) as JobPayload[]
+  if (job) await sendJobPush(env, { job, title: 'Client signed', body: `${signerName}, ${formatMoney(totalCents / 100)}`, event: 'signed' })
+}
+
 async function sendJobPush(
   env: Env,
   {
@@ -5962,7 +5997,7 @@ async function sendJobPush(
     job: JobPayload
     title: string
     body: string
-    event: 'created' | 'assigned' | 'canceled'
+    event: 'created' | 'assigned' | 'canceled' | 'signed'
   },
 ) {
   if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_CLIENT_EMAIL || !env.FIREBASE_PRIVATE_KEY) return
@@ -5974,7 +6009,7 @@ async function sendJobPush(
     `select distinct push_tokens.token
      from push_tokens
      join users on users.id = push_tokens.user_id
-     where ($2::text = 'created' and users.role = 'owner')
+     where ($2::text in ('created', 'signed') and users.role = 'owner')
         or (users.role = 'technician' and push_tokens.user_id = $1::text)`,
     [job.created_by_user_id || '', event],
   )) as Array<{ token: string }>
@@ -6010,7 +6045,7 @@ function sendFirebaseMessage(
     job: JobPayload
     title: string
     body: string
-    event: 'created' | 'assigned' | 'canceled'
+    event: 'created' | 'assigned' | 'canceled' | 'signed'
   },
 ) {
   const presentation = jobPushPresentation(event, job.booking_source, job.booking_source_detail, title)

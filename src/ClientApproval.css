@@ -1,0 +1,8 @@
+.client-approval > .ui-btn { width: 100%; }
+.approval-changed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; margin-bottom: 10px; padding: 9px 13px; border-radius: 11px; background: var(--amberbg); color: var(--amber); font-size: 15px; font-weight: 600; }
+.approval-ink { display: block; width: 100%; max-width: 300px; }
+.approval-ink path { fill: none; stroke: var(--navy3); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.approval-text { white-space: pre-line; }
+.approval-line { display: flex; justify-content: space-between; gap: 14px; padding: 3px 0; font-variant-numeric: tabular-nums; }
+.approval-line > span { min-width: 0; overflow-wrap: anywhere; }
+.approval-work { margin-top: 14px; padding: 12px 14px; border-radius: 11px; background: var(--ground); font-size: 15px; }

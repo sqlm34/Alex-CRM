@@ -1,0 +1,62 @@
+name: Client signature checks
+on:
+  push:
+    branches: [claude/client-approval-signature]
+permissions:
+  contents: read
+jobs:
+  signature:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -b
+      - run: node --test scripts/client-approval.test.mjs
+      - name: The same tests on a server bundle after the live patch
+        run: |
+          git fetch --depth 1 origin feat/claude-connector
+          git worktree add ../base FETCH_HEAD
+          ln -s "$PWD/node_modules" ../base/node_modules
+          (cd ../base && npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/base")
+          node scripts/approval-live-patch.mjs "$RUNNER_TEMP/base/index.js" "$RUNNER_TEMP/patched.js"
+          APPROVAL_WORKER="$RUNNER_TEMP/patched.js" node --test scripts/client-approval.test.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Walk through the signature on the live site files
+        run: |
+          git fetch --depth 1 origin main
+          mkdir -p artifacts/live-site && git archive FETCH_HEAD | tar -x -C artifacts/live-site
+          node scripts/client-approval.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: client-approval-pictures
+          path: artifacts/client-approval
+          retention-days: 7
+  everything-else:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: webhook_test
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: webhook_test
+        ports: ['55439:5432']
+        options: >-
+          --health-cmd "pg_isready -U webhook_test -d webhook_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          GOOGLE_ACTIONS_TEST_PORT: '55439'
+          STRIPE_WEBHOOK_TEST_PORT: '55439'
