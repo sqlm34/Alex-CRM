@@ -41,6 +41,7 @@
   .job-detail > .job-form, .job-detail > .job-money { columns: 3 340px; column-gap: 40px; padding-top: 6px; }
   .job-detail > .job-form > section, .job-detail > .job-money > section { break-inside: avoid; margin-top: 0; padding-top: 16px; }
   .job-detail > .job-money > .money-due { padding-top: 16px; }
+  .crm-ui .job-money > .job-costs .receipt-add-controls { top: 16px; }
   .job-detail > .job-money > :is(.money-due, .ui-meter, .ui-row) { break-inside: avoid; break-after: avoid; }
   .attachments-gallery .attachment-gallery-list { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
   .job-files > .attachments-gallery > .job-quick { max-width: 480px; }
@@ -96,6 +97,11 @@
   .receptionist-body > .ui-items:has(> button.ui-item) { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; background: none; border: 0; border-radius: 0; }
   .receptionist-body > .ui-items > button.ui-item { background: #fff; border: 1px solid var(--line); border-radius: 14px; }
   .receptionist-metrics { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .receptionist-page > .receptionist-body > .receptionist-form { max-width: none; }
+  .receptionist-body > .receptionist-form > label { max-width: 760px; }
+  .receptionist-body > .receptionist-form > .ui-btn { justify-self: start; min-width: 260px; }
+  .receptionist-body > .receptionist-form fieldset { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px 28px; }
+  .receptionist-body > .receptionist-form fieldset > :not(label) { grid-column: 1 / -1; }
 
   /* Inventory: one line per part, read across like a table. */
   .inventory-page { grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); align-items: center; }

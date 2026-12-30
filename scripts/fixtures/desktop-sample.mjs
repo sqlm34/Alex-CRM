@@ -31,7 +31,7 @@ export function sampleServer(api) {
   for (const [anchor, text] of [
     ["const API = 'https://crm-demo.invalid'", `const API = '${api}'`],
     ["  const inPhone = location.hash === '#phone'\n", '  const inPhone = true\n'],
-    ['window.google ||= { maps: {', 'window.google ||= { maps: { event: { clearInstanceListeners() {}, removeListener() {} }, places: { Autocomplete: class { addListener() { return { remove() {} } } setFields() {} setOptions() {} getPlace() {} } }, '],
+    ['window.google ||= { maps: {', 'window.google ||= { maps: { event: { addListener() { return { remove() {} } }, clearInstanceListeners() {}, removeListener() {} }, places: { Autocomplete: class { addListener() { return { remove() {} } } setFields() {} setOptions() {} getPlace() {} } }, '],
     ['  const drafts = [{', `${orders}  const drafts = [{`],
     ['  let abandoned = [', `${more}  let abandoned = [`],
     ['  const routes = [\n', `  const routes = [\n${answers}`],

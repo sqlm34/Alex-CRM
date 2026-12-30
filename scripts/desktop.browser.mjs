@@ -155,13 +155,13 @@ try {
   assert.notEqual(await number(), kept); assert.equal(await list.locator('.history-card.selected').count(), 1)
   await list.getByRole('button', { name: 'All', exact: true }).click(); await list.getByRole('button', { name: /^Upcoming/ }).click(); await list.locator('.schedule-card').nth(1).locator('.schedule-card-open').click()
   // Unsaved text is not lost by a click in the list
-  await page.getByLabel('Job text').fill('Pump is worn'); await list.locator('.schedule-card').nth(3).locator('.schedule-card-open').click(); await settle(page)
+  await page.getByLabel('Job text', { exact: true }).fill('Pump is worn'); await list.locator('.schedule-card').nth(3).locator('.schedule-card-open').click(); await settle(page)
   await shot(page, 'after-unsaved')
   const question = page.locator('dialog[open], .modal-backdrop').first()
   assert.ok(await question.count(), 'a question about unsaved changes is expected')
   await page.keyboard.press('Escape'); await settle(page)
   if (await page.locator('dialog[open]').count()) await page.locator('dialog[open]').getByRole('button').first().click()
-  assert.equal(await page.getByLabel('Job text').inputValue(), 'Pump is worn')
+  assert.equal(await page.getByLabel('Job text', { exact: true }).inputValue(), 'Pump is worn')
   await page.locator('.job-next').getByRole('button', { name: 'Save changes' }).click(); await settle(page)
   assert.ok(await page.evaluate(() => window.writes.some(line => /^PATCH \/api\/jobs\//.test(line))))
   // Status, payment and visit windows open over everything and close
