@@ -194,8 +194,10 @@ try {
   assert.ok(await page.evaluate(() => window.writes.some(line => /^PATCH \/api\/clients\//.test(line))))
   // Open client from an order
   await menu(page, 'Schedule'); await page.locator('.job-summary').waitFor(); await page.getByRole('button', { name: 'Open client' }).click(); await page.locator('.client-edit-page').waitFor(); assert.ok(await list.locator('.clients-page').isVisible())
-  // Calls: one is open, another opens on a click, a handled one leaves the list
+  // Calls open on All with the newest call open. In Callback another opens on a click, a handled one leaves the list
   await menu(page, 'Calls'); await page.locator('.receptionist-detail-screen').waitFor()
+  assert.equal(await page.getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed'), 'true')
+  await page.locator('.ui-seg').getByRole('button', { name: /^Callback/ }).click(); await page.locator('.receptionist-detail-screen').waitFor()
   const waiting = await page.locator('.receptionist-call-card').count()
   await page.locator('.receptionist-call-card').nth(1).click(); await settle(page); assert.equal(await page.locator('.receptionist-detail-screen h2').innerText(), await page.locator('.receptionist-call-card').nth(1).locator('strong').innerText())
   await page.getByRole('button', { name: /^Mark as handled/ }).click(); await page.waitForTimeout(900); assert.equal(await page.locator('.receptionist-call-card').count(), waiting - 1); assert.equal(await page.locator('.receptionist-detail-screen').count(), 1)
