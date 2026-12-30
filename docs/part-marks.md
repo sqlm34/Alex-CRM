@@ -1,6 +1,6 @@
 # Ordered and Got Parts on an order
 
-The owner's yes: Dec 30, 2026, 2:45 PM (Indianapolis). Goes live after the client signature, on top of whatever is live then.
+Live since Dec 30, 2026, 3:07 PM (Indianapolis): Worker 42876ca9 (before: 75903ff9), site main fa40fea with `assets/index-part-marks-20261230.js` and `.css`.
 
 The owner puts these two marks on an order by hand, as the tags with the same names in Workiz: Ordered when the part is bought from the supplier, Got Parts when it has arrived.
 Two buttons under Navigate, Call, Text and ETA in the open order; one tap puts a mark on, another takes it off. The marks show in Upcoming, History and in the client's orders.

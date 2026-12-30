@@ -46,10 +46,18 @@ The phone's own SMS app costs nothing extra and the client sees the number they 
 `node --test scripts/client-approval.test.mjs` runs the real Worker on an in-memory PostgreSQL. `scripts/client-approval.browser.mjs` walks through it in Chromium on
 the live site files after the patch. Both run on GitHub for this branch, the first one also on a server bundle after the live patch.
 
-## Release, only after the owner's yes
+## Live since Dec 30, 2026, 2:59 PM
+Released on the owner's word. Server first: Worker 75903ff9 (undo: promote bc62508d; the new table can stay). It is the live code of that moment plus the three pieces and nothing else
+(compared by hash), with the same 71 bindings. Then the site: `main` ed922f1 (files) and 5c30a8e (index.html), script and style `assets/index-client-signature-20261230.*`, the page in `sign/`;
+`assets/desktop-20261230.css` stays linked. Undo: revert 5c30a8e.
+Checked live: the same 223 orders before and after, orders open, the sheet counts a part that was already paid, `/sign/` without a secret says "Link not found", data without a sign-in answers 401.
+Not tried yet: a signature on the live CRM, the SMS app from the Android app, the push. The next patch starts from this base.
+
+## How it was released
 The live Worker and the live site have code that is in no branch, so copies of the live files are patched, never a plain build.
 Other CRM changes are released the same day (hide test orders, schedule scroll), so take whatever `index.html` on `main` loads and whatever Worker is active at that moment.
 Order: server first (an older site ignores it), then the site.
+0. The Cloudflare editor freezes when long text is typed into it and indents typed lines. Paste the pieces from `--print` (each is one line), from the bottom of the file up, press Save, not Deploy, compare the saved version, then promote it.
 1. Server, base the active Worker (Dec 30 morning: bc62508d): `node scripts/approval-live-patch.mjs <live-worker.js> <output.js>` (or `--print` for the pieces), then promote.
    It stops if the live code is not what it expects. Undo: promote the version that was active before. The table can stay.
 2. Site, base the current `main` (Dec 30, 2:42 PM: e830b26): `node scripts/approval-web-patch.mjs` on its script and style files (`assets/index-desktop-20261230.js`, `assets/index-DJ1g6V8G.css`) under new file names, `index.html`
