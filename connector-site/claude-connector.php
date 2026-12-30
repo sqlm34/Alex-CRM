@@ -37,7 +37,8 @@ if (strlen($body) > MAX_BODY_BYTES) {
 $headers = ['Expect:'];
 foreach (['CONTENT_TYPE' => 'Content-Type', 'HTTP_ACCEPT' => 'Accept', 'HTTP_ORIGIN' => 'Origin', 'HTTP_MCP_PROTOCOL_VERSION' => 'MCP-Protocol-Version'] as $key => $name) {
     $value = trim(str_replace(["\r", "\n"], '', (string)($_SERVER[$key] ?? '')));
-    if ($value !== '') {
+    // A page of this site is no stranger; the CRM server judges every other origin itself.
+    if ($value !== '' && !($name === 'Origin' && $value === 'https://alex-repair.com')) {
         $headers[] = "$name: $value";
     }
 }

@@ -1,6 +1,6 @@
 # Booking through Claude: connector and directory submission
 
-Server address for Claude: `https://alex-crm-api.alexeasyrepair.workers.dev/mcp/claude`. Six tools, no sign-in, Streamable HTTP. Code: `worker/mcp/claude.ts`
+Server address for Claude: `https://alex-repair.com/claude`, which passes requests on to `https://alex-crm-api.alexeasyrepair.workers.dev/mcp/claude`. Six tools, no sign-in, Streamable HTTP. Code: `worker/mcp/claude.ts`
 (tool texts) and `buildClaudeServer` in `worker/mcp/server.ts`. The backend, calendar, block list, "not a robot" check and Workiz link are the ones ChatGPT uses.
 ChatGPT keeps `/mcp` with its eight tools: its published listing depends on that list, so it is not changed here.
 
@@ -15,13 +15,11 @@ Released on the owner's word. Server: Worker 3b281b69 (undo: promote 5365ce4b). 
 Checked live: `/mcp` eight tools, `/mcp/claude` six with titles, the five reading tools answer, both addresses give the same open times, the CRM shows the same
 seven visits, statistics open, client data without a sign-in answers 401. No test booking was made on the live CRM. Steps 1 to 3 below are done; the next patch starts from this base.
 
-## Prepared, not live: own address with the logo, clearer answers (needs the owner's yes)
-1. Company site (sqlm34/Alex-Appliance-Repair): `connector-site/`, see its README. New address `https://alex-repair.com/claude`. Undo: revert that commit.
-2. Server, base Worker 3b281b69: `node scripts/claude-answers-live-patch.mjs <live-worker.js> <output.js>`. Checking a ZIP code no longer names steps that Claude's list lacks, and
-   free times outside the area answer "does not serve this ZIP code". ChatGPT's answers stay as they are. Undo: promote 3b281b69.
-3. CRM site: `public/booking-claude.html` with the new address.
-4. The owner removes the connector and adds it again by the new address: Claude picks the icon when it is added.
-5. Submit with the new address: it can't simply be edited after publication, so it goes first.
+## Live since Dec 30, 2026, 7:36 AM: own address with the logo, clearer answers
+- Company site (sqlm34/Alex-Appliance-Repair `main` 0052bd1): `https://alex-repair.com/claude` passes requests on, see `connector-site/README.md`. Undo: revert 0052bd1, then fbde893.
+- Server: Worker bc62508d (undo: promote 3b281b69), made with `scripts/claude-answers-live-patch.mjs`, read back and identical. ChatGPT's answers did not change.
+- CRM site `main` 3074964 (undo: revert it): the guide page names the new address. The workers.dev address keeps working.
+- The owner removes the connector and adds it again by the new address: Claude picks the icon when it is added. Submit to the directory with the new address.
 
 ## Release (only after the owner's yes)
 1. Server, base Worker 5365ce4b: `node scripts/claude-live-patch.mjs <live-worker.js> <output.js>`, then promote. Undo: promote 5365ce4b.
@@ -36,7 +34,7 @@ Checked against Anthropic's pages on Dec 30, 2026.
 
 | Step | Field | Value |
 | - | - | - |
-| Connection | Server URL | `https://alex-repair.com/claude` after the release above, not `https://alex-crm-api.alexeasyrepair.workers.dev/mcp/claude` (everyone uses the same URL) |
+| Connection | Server URL | `https://alex-repair.com/claude` (everyone uses the same URL) |
 | Tools | | Sync by themselves: 5 read-only, 1 write |
 | Listing | Name | Alex Appliance Repair |
 | | One-liner | Check service area, fees and open times, and request an appliance repair visit in the Indianapolis area. |
