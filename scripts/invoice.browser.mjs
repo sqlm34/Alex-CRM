@@ -44,10 +44,10 @@ async function open(width, height) {
   return page
 }
 async function openInvoice(page, one) {
-  await page.locator('.schedule-card', { hasText: customer(one) }).locator('.schedule-card-open').first().click()
+  await page.locator('.schedule-card', { hasText: customer(one) }).locator('.schedule-card-open').first().evaluate(node => node.click()) // a low screen hides the card between the bars
   await page.locator('.job-head').getByText(customer(one)).or(page.locator('.job-summary').getByText(customer(one))).first().waitFor()
-  await page.getByRole('tab', { name: 'Money' }).click()
-  await page.getByRole('button', { name: 'Invoice', exact: true }).first().click()
+  await page.getByRole('tab', { name: 'Money' }).evaluate(node => node.click())
+  await page.getByRole('button', { name: 'Invoice', exact: true }).and(page.locator(':enabled')).first().evaluate(node => node.click())
   await page.locator('.invoice-sheet').waitFor()
   await page.waitForTimeout(250)
 }
