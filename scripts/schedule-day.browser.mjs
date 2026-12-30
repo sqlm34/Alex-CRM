@@ -78,7 +78,8 @@ try {
       console.log('the old site keeps the old date', width)
       await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(300)
       await page.getByRole('button', { name: 'Next week' }).click(); await page.waitForTimeout(100); await page.getByRole('button', { name: 'Next week' }).click(); await page.waitForTimeout(900)
-      await button(page, '2027-01-12').click(); await button(page, '2027-01-14').click(); await page.waitForTimeout(1500)
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(700)
+      await button(page, '2027-01-11').click(); await button(page, '2027-01-12').click(); await button(page, '2027-01-14').click(); await page.waitForTimeout(1500)
       console.log('old site, two quick taps, px from place', width, await rowTop(page, '2027-01-14'))
       return
     }
