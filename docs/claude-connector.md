@@ -39,7 +39,7 @@ The owner filled in and sent the form himself; the page said the server was sent
 alexeasyrepair@gmail.com, categories "Commerce & Shopping" and "Other", the "tested it yourself" box left empty (`createBooking` was never run from Claude), and a note asking reviewers
 not to press Confirm appointment, because the calendar is live.
 
-If you change the tool list, edit the listing too; don't change the tool list lightly, the tool texts or the address on the live server. After approval the owner presses **Publish** on the connector's page at claude.ai/directory/manage.
+Be careful with changes to the tool list, the tool texts or the address on the live server: the published listing names them, so edit it in the portal (claude.ai/directory/manage) too.
 
 ## Submission, field by field (claude.ai/directory/manage > Submit new > MCP connector)
 Checked against Anthropic's pages on Dec 30, 2026.
