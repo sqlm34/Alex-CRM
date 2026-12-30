@@ -3,6 +3,7 @@ import { dayHeading, plainWindows, shortDay } from './crmDates'
 import { paymentReview } from './paymentReview'
 import { Autocomplete, useJsApiLoader } from '@react-google-maps/api'
 import { NestwiseSync } from './NestwiseSync'
+import { isHiddenOrder } from './hiddenOrders'
 import { scheduleTimelineRows, withTimeOffDates } from './schedule-time-off'
 import { TimeOffDeleteSheet } from './TimeOffDelete'
 import { bookingCalendarFile } from '../shared/bookingCalendar'
@@ -552,12 +553,14 @@ function App() {
     [todayDate],
   )
   const orderNumbers = useMemo(() => createOrderNumbers(jobs), [jobs])
+  // Numbers are counted from every order; the lists leave the hidden ones out.
+  const listedJobs = useMemo(() => jobs.filter((job) => !isHiddenOrder(job)), [jobs])
   const searchedJobs = useMemo(() => {
     const search = query.trim().toLowerCase()
-    if (!search) return jobs
+    if (!search) return listedJobs
 
-    return jobs.filter((job) => matchesJobSearch(job, search, orderNumbers.get(job.id)))
-  }, [jobs, orderNumbers, query])
+    return listedJobs.filter((job) => matchesJobSearch(job, search, orderNumbers.get(job.id)))
+  }, [listedJobs, orderNumbers, query])
 
   const activeScheduleJobs = useMemo(() => searchedJobs.filter(isActiveScheduleJob), [searchedJobs])
   const jobHistory = useMemo(() => searchedJobs.filter(isClosedJob).sort(sortJobHistory), [searchedJobs])
@@ -569,7 +572,7 @@ function App() {
     const phones = new Set(jobs.map(job => customerPhone(job.phone)).filter(Boolean))
     return directoryClients.filter(client => !phones.has(customerPhone(client.phone)))
   }, [directoryClients, jobs])
-  const searchableClients = useMemo(() => [...jobs, ...clientsWithoutOrders], [clientsWithoutOrders, jobs])
+  const searchableClients = useMemo(() => [...listedJobs, ...clientsWithoutOrders], [clientsWithoutOrders, listedJobs])
   const activeDirectoryClient = directoryClients.find(client => client.id === activeId)
   const activeOrderNumber = activeJob ? orderNumbers.get(activeJob.id) || formatOrderNumber(1) : ''
   const isBookingPage = window.location.pathname.replace(/\/+$/, '') === '/booking'
@@ -2334,7 +2337,7 @@ function App() {
           />
         ) : page === 'clients' ? (
           <ClientsPage
-            jobs={jobs}
+            jobs={listedJobs}
             directory={clientsWithoutOrders}
             drafts={jobDrafts}
             onResumeDraft={draft => {
@@ -2352,7 +2355,7 @@ function App() {
           />
         ) : page === 'clientEdit' ? (
           <ClientEditPage
-            jobs={jobs}
+            jobs={listedJobs}
             orderNumbers={orderNumbers}
             client={activeDirectoryClient ?? activeJob}
             historyToken={isOwner ? authToken : undefined}
