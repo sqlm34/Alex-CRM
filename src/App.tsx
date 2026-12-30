@@ -490,6 +490,8 @@ function App() {
   const split = useMedia('(min-width: 1120px)')
   const [searchOpen, setSearchOpen] = useState(false)
   const [scheduleDay, setScheduleDay] = useState({ day: '', request: 0 })
+  // The day the open schedule is scrolled to. It only marks the date above and never moves the list.
+  const [viewedDay, setViewedDay] = useState('')
   const [sideList, setSideList] = useState<'schedule' | 'dashboard' | ''>('')
   const [newCalls, setNewCalls] = useState(0)
   const callsSeenRef = useRef({ id: '', run: 0, saving: false })
@@ -2297,7 +2299,7 @@ function App() {
             <button type="button" aria-pressed={page === 'schedule'} onClick={() => goToPage('schedule')}>Upcoming{searching ? ` ${activeScheduleJobs.length}` : ''}</button>
             <button type="button" aria-pressed={page === 'dashboard'} onClick={() => goToPage('dashboard')}>History{searching ? ` ${jobHistory.length}` : ''}</button>
           </div>
-          {page === 'schedule' && !searching ? <WeekStrip day={focusDay} today={todayDate} visits={visitsByDay} closed={closedDays} onChoose={day => setScheduleDay(current => ({ day, request: current.request + 1 }))} /> : null}
+          {page === 'schedule' && !searching ? <WeekStrip day={viewedDay || focusDay} today={todayDate} visits={visitsByDay} closed={closedDays} onChoose={day => { setViewedDay(day); setScheduleDay(current => ({ day, request: current.request + 1 })) }} /> : null}
         </header> : page === 'job' ? null : <header className={`topbar back-topbar${page === 'clients' || page === 'receptionist' ? ' root' : ''}`}>
           <button className="ui-icon" type="button" aria-label="Back" onClick={handleAppBack}><ArrowLeft size={22} /></button>
         </header>}
@@ -2328,6 +2330,7 @@ function App() {
             todayDate={todayDate}
             focusDate={focusDay}
             focusRequest={scheduleDay.request}
+            onViewDay={setViewedDay}
             onOpenJob={openJob}
             onDoneJob={(id) => updateStatus(id, 'complete')}
             onCancelJob={(id) => updateStatus(id, 'canceled')}
@@ -6100,6 +6103,7 @@ export function ScheduleTimeline({
   todayDate,
   focusDate = todayDate,
   focusRequest = 0,
+  onViewDay,
   embedded = false,
   selectedId,
   onOpenJob,
@@ -6119,6 +6123,7 @@ export function ScheduleTimeline({
   todayDate: string
   focusDate?: string
   focusRequest?: number
+  onViewDay?: (day: string) => void
   embedded?: boolean
   selectedId?: string
   onOpenJob: (id: string) => void
@@ -6130,6 +6135,7 @@ export function ScheduleTimeline({
 
   const timelineRef = useRef<HTMLElement>(null)
   const positionedDate = useRef('')
+  const goingTo = useRef('')
   const datedGroups = ensureScheduleGroup(ensureScheduleGroup(groups, todayDate), focusDate)
   const visibleGroups = withTimeOffDates(showingSearchResults || loading || error ? groups : datedGroups, showingSearchResults ? [] : blocks)
   const nextJob = showingSearchResults || embedded ? null : nextVisit(groups, todayDate)
@@ -6147,6 +6153,7 @@ export function ScheduleTimeline({
       if (list) list.scrollTop = row.offsetTop - 60
       return
     }
+    if (!first) goingTo.current = focusDate
     row.scrollIntoView({ block: 'start', behavior: first ? 'instant' : 'smooth' })
     if (!first) return
     const initialScroll = window.scrollY
@@ -6157,6 +6164,50 @@ export function ScheduleTimeline({
     })
     return () => { cancelled = true }
   }, [loading, error, showingSearchResults, todayDate, focusDate, focusRequest, embedded])
+
+  // Tells which day is under the date strip. While a tapped date is being scrolled to, the days it passes are not reported.
+  useEffect(() => {
+    if (!onViewDay || loading || error || showingSearchResults) return
+    let frame = 0
+    let timer = 0
+    const report = () => {
+      frame = 0
+      const rows = timelineRef.current?.querySelectorAll<HTMLElement>('[data-day]')
+      if (!rows?.length) return
+      const line = parseFloat(getComputedStyle(rows[0]).scrollMarginTop) + 24
+      let day = rows[0].dataset.day || ''
+      for (const row of rows) {
+        if (row.getBoundingClientRect().top > line) break
+        day = row.dataset.day || day
+      }
+      if (goingTo.current && goingTo.current !== day) return
+      goingTo.current = ''
+      onViewDay(day)
+    }
+    const release = () => { goingTo.current = '' }
+    const releaseAfter = (pause: number) => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => { release(); report() }, pause)
+    }
+    const onScroll = () => {
+      if (goingTo.current) releaseAfter(250)
+      if (!frame) frame = requestAnimationFrame(report)
+    }
+    report()
+    if (goingTo.current) releaseAfter(600)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    window.addEventListener('wheel', release, { passive: true })
+    window.addEventListener('touchmove', release, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+      window.removeEventListener('wheel', release)
+      window.removeEventListener('touchmove', release)
+    }
+  }, [onViewDay, loading, error, showingSearchResults, groups, blocks, focusDate, focusRequest])
 
   if (!visibleGroups.length) {
     const title = loading
