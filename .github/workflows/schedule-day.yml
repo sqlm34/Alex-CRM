@@ -15,8 +15,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc -b
-      - run: npx eslint src/App.tsx scripts/schedule-day.browser.mjs scripts/schedule-day-web-patch.mjs
-        continue-on-error: true
       - run: npx playwright install --with-deps chromium
       - name: Live site files with the patch
         run: |
@@ -29,11 +27,13 @@ jobs:
       - name: The schedule in a browser, patched live files
         run: SITE="$RUNNER_TEMP/new" node scripts/schedule-day.browser.mjs
       - name: The same on a build of this branch
+        if: always()
         run: |
           npx vite build --outDir "$RUNNER_TEMP/build"
           SITE="$RUNNER_TEMP/build" node scripts/schedule-day.browser.mjs
       - name: The site before the change
-        run: SITE="$RUNNER_TEMP/old" EXPECT_OLD=1 node scripts/schedule-day.browser.mjs || true
+        if: always()
+        run: SITE="$RUNNER_TEMP/old" EXPECT_OLD=1 node scripts/schedule-day.browser.mjs
       # Invented people only. Printed as text, so they can be read where GitHub's file storage is out of reach.
       - name: Pictures
         if: always()

@@ -53,7 +53,11 @@ const shows = async (page, date, what) => {
   assert.fail(`${what}: ${last} is marked, not ${name(date)}`)
 }
 const rowTop = (page, date) => page.locator(`[data-day="${date}"]`).evaluate(row => row.getBoundingClientRect().top - document.querySelector('.schedule-topbar').getBoundingClientRect().bottom)
-const atTop = async (page, date) => assert.ok(Math.abs(await rowTop(page, date)) <= 2, `${date} is ${await rowTop(page, date)} px from its place`)
+const atTop = async (page, date) => {
+  let gap
+  for (let i = 0, still = 0; i < 60; i++) { gap = await rowTop(page, date); still = Math.abs(gap) <= 2 ? still + 1 : 0; if (still > 3) return; await page.waitForTimeout(50) }
+  assert.fail(`${date} is ${gap} px from its place`)
+}
 const scrollTo = (page, date) => page.evaluate(([day]) => { const row = document.querySelector(`[data-day="${day}"]`); scrollBy({ top: row.getBoundingClientRect().top - document.querySelector('.schedule-topbar').getBoundingClientRect().bottom + 6, behavior: 'instant' }) }, [date])
 // Every date that was marked while something was going on
 const record = page => page.evaluate(() => {
@@ -65,13 +69,14 @@ const record = page => page.evaluate(() => {
 const seen = page => page.evaluate(() => window.seen)
 
 try {
-  for (const [width, height] of [[390, 844], [360, 740], [900, 800], [1280, 900], [1600, 1000]]) {
+  await Promise.all([[390, 844], [360, 740], [900, 800], [1280, 900], [1600, 1000]].map(async ([width, height]) => {
     const page = await openSchedule(width, height)
     await shows(page, '2026-12-30', 'opening'); await atTop(page, '2026-12-30')
     if (process.env.EXPECT_OLD) {
       await scrollTo(page, '2027-01-05'); await page.waitForTimeout(500)
-      assert.equal(await marked(page), '', 'the old site is expected not to follow, or to keep the old date')
-      continue
+      assert.equal(await marked(page), name('2026-12-30'), 'the old site is expected to keep the old date')
+      console.log('the old site keeps the old date', width)
+      return
     }
     const barHeight = await page.locator('.schedule-topbar').evaluate(bar => bar.offsetHeight)
     // Day by day, down and back up, with a day off, an overdue day, a new week and a new month on the way
@@ -95,9 +100,9 @@ try {
     }
     // A tap goes straight to its day, and the days on the way are not marked
     await scrollTo(page, '2027-01-04'); await shows(page, '2027-01-04', 'scrolling')
-    await record(page); await button(page, '2027-01-08').click(); await shows(page, '2027-01-08', 'tap'); await atTop(page, '2027-01-08')
+    await record(page); await button(page, '2027-01-08').click(); await shows(page, '2027-01-08', 'tap'); await atTop(page, '2027-01-08'); await shows(page, '2027-01-08', 'after the tap')
     assert.deepEqual(await seen(page), ['January 4', 'January 8'])
-    await record(page); await button(page, '2027-01-05').click(); await shows(page, '2027-01-05', 'tap back'); await atTop(page, '2027-01-05')
+    await record(page); await button(page, '2027-01-05').click(); await shows(page, '2027-01-05', 'tap back'); await atTop(page, '2027-01-05'); await shows(page, '2027-01-05', 'after the tap back')
     assert.deepEqual(await seen(page), ['January 8', 'January 5'])
     // The same date again after scrolling away
     await scrollTo(page, '2027-01-12'); await shows(page, '2027-01-12', 'scrolling')
@@ -125,6 +130,6 @@ try {
     if (width >= 600) assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     console.log('ok', width)
     await page.context().close()
-  }
+  }))
   assert.deepEqual(problems, [])
 } finally { await browser.close(); server.close() }
