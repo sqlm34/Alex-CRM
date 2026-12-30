@@ -1,5 +1,5 @@
 // Puts the client signature (src/ClientApproval.tsx and its places in src/App.tsx) into the exact live site bundle of Dec 30, 2026
-// (main e0fbb14, assets/index-schedule-day-20261230.js) without a full build. Needs the project's esbuild.
+// (main e830b26, assets/index-desktop-20261230.js) without a full build. Needs the project's esbuild.
 // node scripts/approval-web-patch.mjs <live-index.js> <live-index.css> <output.js> <output.css>
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

@@ -52,6 +52,6 @@ Other CRM changes are released the same day (hide test orders, schedule scroll),
 Order: server first (an older site ignores it), then the site.
 1. Server, base the active Worker (Dec 30 morning: bc62508d): `node scripts/approval-live-patch.mjs <live-worker.js> <output.js>` (or `--print` for the pieces), then promote.
    It stops if the live code is not what it expects. Undo: promote the version that was active before. The table can stay.
-2. Site, base the current `main` (Dec 30, 2:02 PM: e0fbb14): `node scripts/approval-web-patch.mjs` on its script and style files (`assets/index-schedule-day-20261230.js`, `assets/index-DJ1g6V8G.css`) under new file names, `index.html`
+2. Site, base the current `main` (Dec 30, 2:42 PM: e830b26): `node scripts/approval-web-patch.mjs` on its script and style files (`assets/index-desktop-20261230.js`, `assets/index-DJ1g6V8G.css`) under new file names, `index.html`
    points to them, and copy `public/sign`. Undo: revert the commit. `/booking` has its own files and is not touched.
 3. Check: orders count and hash unchanged, an old order opens, `/sign/` answers "Link not found" without a secret, one signature on a test order with the owner's yes.
