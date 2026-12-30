@@ -50,6 +50,18 @@ jobs:
         run: |
           VITE_API_URL=https://alex-crm-api.alexeasyrepair.workers.dev VITE_NESTWISE_SYNC_UI=true npx vite build --outDir "$RUNNER_TEMP/built"
           AFTER="$RUNNER_TEMP/built" node scripts/desktop.browser.mjs walk
+      - name: Together with the client signature that waits on its own branch, in either order
+        run: |
+          git fetch --depth 1 origin claude/client-approval-signature && git worktree add ../signature FETCH_HEAD && ln -s "$PWD/node_modules" ../signature/node_modules
+          git fetch --depth 1 origin main && mkdir -p "$RUNNER_TEMP/live" && git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/live"
+          node scripts/desktop-site.mjs "$RUNNER_TEMP/live" "$RUNNER_TEMP/both"
+          cd "$RUNNER_TEMP"; js=$(grep -o 'assets/index-[^"]*js' live/index.html) css=$(grep -o 'assets/index-[^"]*css' live/index.html)
+          node "$GITHUB_WORKSPACE/../signature/scripts/approval-web-patch.mjs" both/assets/index-desktop-20261230.js "both/$css" one.js one.css
+          node "$GITHUB_WORKSPACE/../signature/scripts/approval-web-patch.mjs" "live/$js" "live/$css" sign.js sign.css
+          node "$GITHUB_WORKSPACE/scripts/desktop-web-patch.mjs" sign.js two.js
+          cmp one.js two.js
+          cp one.js both/assets/index-desktop-20261230.js; cp one.css "both/$css"
+          cd "$GITHUB_WORKSPACE"; AFTER="$RUNNER_TEMP/both" node scripts/desktop.browser.mjs walk
   everything-else:
     runs-on: ubuntu-latest
     services:
