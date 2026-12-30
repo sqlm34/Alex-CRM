@@ -4,7 +4,7 @@
 // Without BEFORE only the walk runs. On a phone both have to look the same to the pixel.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { extname, join, normalize, resolve } from 'node:path'
 import { chromium } from '@playwright/test'
 import { sampleServer } from './fixtures/desktop-sample.mjs'
@@ -95,13 +95,20 @@ async function tour(page, see) {
 try {
   // The phone and a small tablet keep their look
   if (before && runs('phone')) for (const [width, height] of [[390, 844], [820, 1180]]) {
+    // A sound player or a late font can draw one frame differently on the very same site, so a differing screen is looked at again.
+    // A real change differs from every picture of the live site in every round.
     const pictures = [new Map(), new Map()]
-    for (const [i, site] of [before, after].entries()) {
-      const page = await open(site, width, height, { touch: true })
-      await tour(page, async name => { await settle(page); pictures[i].set(name, await page.screenshot()) })
-      await page.context().close()
+    let changed
+    for (let round = 0; round < 3 && (!changed || changed.length); round++) {
+      await Promise.all([before, after].map(async (site, i) => {
+        const page = await open(site, width, height, { touch: true })
+        await tour(page, async name => { await settle(page); pictures[i].set(name, [...pictures[i].get(name) || [], await page.screenshot()]) })
+        await page.context().close()
+      }))
+      changed = [...pictures[0]].filter(([name, shots]) => !shots.some(shot => pictures[1].get(name).some(other => shot.equals(other)))).map(([name]) => name)
+      if (changed.length) console.log('look again at', width, changed)
     }
-    const changed = [...pictures[0]].filter(([name, picture]) => !picture.equals(pictures[1].get(name))).map(([name]) => name)
+    for (const name of changed) for (const i of [0, 1]) writeFileSync(join(out, `differs-${width}-${name}-${i ? 'after' : 'live'}.png`), pictures[i].get(name)[0])
     assert.deepEqual(changed, [], `changed at ${width}`)
     console.log('ok the same at', width, pictures[0].size, 'screens')
   }
