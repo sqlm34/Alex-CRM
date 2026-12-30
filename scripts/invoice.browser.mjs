@@ -47,7 +47,7 @@ async function openInvoice(page, one) {
   await page.locator('.schedule-card', { hasText: customer(one) }).locator('.schedule-card-open').first().click()
   await page.locator('.job-head').getByText(customer(one)).or(page.locator('.job-summary').getByText(customer(one))).first().waitFor()
   await page.getByRole('tab', { name: 'Money' }).click()
-  await page.getByRole('tabpanel').or(page.locator('.job-form')).first().getByRole('button', { name: 'Invoice', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Invoice', exact: true }).first().click()
   await page.locator('.invoice-sheet').waitFor()
   await page.waitForTimeout(250)
 }
@@ -74,7 +74,7 @@ const sizes = [[320, 640], [360, 740], [384, 854], [412, 915], [640, 360], [820,
 const pictures = { 384: ['usual', 'long', 'empty'], 1366: ['usual', 'long'] }
 
 try {
-  for (const [width, height] of sizes) {
+  await Promise.all(sizes.map(async ([width, height]) => {
     const report = {}
     for (const one of Object.keys(cases)) {
       const page = await open(width, height)
@@ -92,7 +92,7 @@ try {
     if (broken) console.log(width, JSON.stringify(Object.fromEntries(Object.entries(report).map(([one, list]) => [one, list.slice(0, 3)]))))
     else { assert.deepEqual(Object.fromEntries(Object.entries(report).filter(([, list]) => list.length)), {}, `at ${width}`); console.log('ok at', width, Object.keys(report).length, 'invoices') }
     if (broken && width === 384) assert.ok(report.usual.length && report.empty.length, 'this check has to see the overlap that is on the phone')
-  }
+  }))
   if (!broken) {
     // Both buttons still do their work.
     const page = await open(384, 854)

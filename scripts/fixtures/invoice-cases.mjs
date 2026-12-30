@@ -1,5 +1,5 @@
 // Invented people, prices and addresses. Shared by the check of the PDF and the walk through the Invoice window.
-const long = 'Evaporator fan motor with harness and bracket, OEM part number W10XXXXXX99, extra'
+const long = 'Evaporator fan motor with harness and bracket, OEM part number W10XXXXXX9, extra'
 export const cases = {
   short: { lines: [['Diagnostic visit', 8900]] },
   empty: { lines: [['Labor', 0], ['Parts', 0]] },
