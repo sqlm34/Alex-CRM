@@ -153,7 +153,7 @@ try {
   await pay.getByRole('button', { name: 'Save payment' }).click()
   await staff.getByText('Order the part and choose the day of the repair.').waitFor()
   await staff.getByRole('button', { name: 'Repair day' }).waitFor()
-  await staff.getByRole('button', { name: 'Take payment', exact: true }).waitFor()
+  await staff.getByRole('button', { name: 'Take payment', exact: true }).last().waitFor()
   await staff.locator('.client-approval').evaluate(node => node.scrollIntoView({ block: 'start' }))
   await staff.evaluate(() => scrollBy(0, -90))
   await shot(staff, '7b-parts-paid')
