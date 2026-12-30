@@ -59,6 +59,7 @@ async function open(width, height, app = false) {
       if (app && url.endsWith('/api/stripe/terminal/attempts')) { tapped = request.postDataJSON().amountCents; return reply({ attempt: { id: 'attempt', paymentIntentId: 'pi_invented', internalStatus: 'reserved' }, clientSecret: 'invented' }) }
     }
     const answer = await lab.handle(new Request(url, { method: request.method(), headers: request.headers(), body: ['GET', 'HEAD', 'OPTIONS'].includes(request.method()) ? undefined : request.postData() }))
+    if (app) asked.push(`${request.method()} ${url.slice(api.length)} ${answer.status}`)
     await route.fulfill({ status: answer.status, headers: Object.fromEntries(answer.headers), body: Buffer.from(await answer.arrayBuffer()) })
     await lab.settle()
   })
@@ -76,6 +77,7 @@ async function open(width, height, app = false) {
   return page
 }
 let tapped = 0
+const asked = [] // what the phone app asked the server, for a failed walk
 const shot = async (page, title) => { await page.locator('.toast-banner').waitFor({ state: 'detached' }); await page.waitForTimeout(400); await page.screenshot({ path: join(out, `${title}.png`) }) }
 const fits = async page => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page scrolls sideways')
 const until = async (check, what) => { let last; for (let i = 0; i < 60; i++) { last = await check(); if (last === true) return; await new Promise(done => setTimeout(done, 100)) } assert.fail(`${what}: ${JSON.stringify(last)}`) }
@@ -242,9 +244,9 @@ try {
   await phone.context().close()
 
   // Agreed for today, from the client's signature, belongs to the lines ticked there.
-  const asked = (await lab.api('POST', 'jobs/P-5/approval', { diagnosis: 'The control board is burned out.', first: ['item-0'] }, lab.token)).data.open.url.split('#')[1]
-  const { version } = (await lab.api('GET', `public/approval/${asked}`)).data.approval
-  assert.equal((await lab.api('POST', `public/approval/${asked}/sign`, { version, name: 'Leila Haddad', signature })).data.approval.status, 'signed')
+  const link = (await lab.api('POST', 'jobs/P-5/approval', { diagnosis: 'The control board is burned out.', first: ['item-0'] }, lab.token)).data.open.url.split('#')[1]
+  const { version } = (await lab.api('GET', `public/approval/${link}`)).data.approval
+  assert.equal((await lab.api('POST', `public/approval/${link}/sign`, { version, name: 'Leila Haddad', signature })).data.approval.status, 'signed')
   // The same through Tap to Pay in the phone app.
   const app = await open(390, 844, true)
   await find(app, 'Leila Haddad')
@@ -283,7 +285,8 @@ try {
   console.log('ok', name)
 } catch (error) {
   for (const [number, page] of browser.contexts().flatMap(context => context.pages()).entries()) await page.screenshot({ path: join(out, `failed-${number}.png`) }).catch(() => {})
-  console.error('Page errors:', problems)
+  console.error('Page errors:', problems, 'Phone app:', asked.slice(-40).join('\n'))
+  for (const page of browser.contexts().flatMap(context => context.pages())) console.error('Money tab:', await page.locator('.job-money').innerText().catch(() => 'closed'))
   throw error
 } finally {
   await browser.close()

@@ -1,5 +1,5 @@
 // Puts Paid, Part paid and Refund on the lines of Work and parts (src/LinePayments.tsx, src/useLinePayments.ts and their places in src/App.tsx) into the exact live site files,
-// without a build. Made for the site with the client signature of Dec 30, 2026 (index-client-signature-20261230.js); fits before or after the part marks.
+// without a build. Made for the site of Dec 30, 2026 with the client signature and the part marks (main fa40fea, index-part-marks-20261230.js).
 // node scripts/line-payments-web-patch.mjs <live-index.js> <live-index.css> <output.js> <output.css>
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
