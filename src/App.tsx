@@ -1,4 +1,4 @@
-import { BottomTabs, Sheet, WeekStrip, closeTopSheet, useMedia } from './crmUi'
+import { BottomTabs, Sheet, SideToggle, WeekStrip, closeTopSheet, useMedia } from './crmUi'
 import { dayHeading, plainWindows, shortDay } from './crmDates'
 import { paymentReview } from './paymentReview'
 import { Autocomplete, useJsApiLoader } from '@react-google-maps/api'
@@ -79,6 +79,7 @@ import type { Dispatch, FormEvent, PointerEvent as ReactPointerEvent, ReactNode,
 import { createPortal, flushSync } from 'react-dom'
 import './App.css'
 import './redesign.css'
+import './desktop.css'
 import { isItemPricingVersion, itemSalePrice } from './itemPricing'
 import { jobSourceLabel, currentBookingSource, normalizeBookingSource, type BookingSource } from './bookingSource'
 import { bookingReferrerWithoutGoogleToken, prepareGoogleActionsAttribution } from './googleActionsAttribution'
@@ -173,6 +174,8 @@ import type { AttachmentLike, AttachmentPickerMode, GalleryAttachment, GalleryUp
 
 type JobStatus = 'new' | 'scheduled' | 'in_progress' | 'complete' | 'canceled'
 type Page = 'dashboard' | 'schedule' | 'clients' | 'clientEdit' | 'job' | 'new' | 'owner' | 'statistics' | 'receptionist' | 'inventory'
+// The list that stands beside the open order, client or form on a wide screen.
+type SideList = 'schedule' | 'dashboard' | 'clients' | ''
 type ReturnPage = Extract<Page, 'dashboard' | 'schedule' | 'clients' | 'receptionist' | 'statistics'>
 type Toast = {
   id: number
@@ -492,7 +495,7 @@ function App() {
   const [scheduleDay, setScheduleDay] = useState({ day: '', request: 0 })
   // The day the open schedule is scrolled to. It only marks the date above and never moves the list.
   const [viewedDay, setViewedDay] = useState('')
-  const [sideList, setSideList] = useState<'schedule' | 'dashboard' | ''>('')
+  const [sideList, setSideList] = useState<SideList>('')
   const [newCalls, setNewCalls] = useState(0)
   const callsSeenRef = useRef({ id: '', run: 0, saving: false })
   const [query, setQuery] = useState('')
@@ -1972,6 +1975,7 @@ function App() {
 
   const openClient = (id: string) => {
     clientReturnPageRef.current = resolveReturnPage('clients')
+    if (split) setSideList('clients')
     setActiveId(id)
     setPage('clientEdit')
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -2096,7 +2100,7 @@ function App() {
   const openJob = (id: string) => {
     if (id === activeId && pageRef.current === 'job') return
     if (!leavesOpenJob()) return
-    if (pageRef.current !== 'job') setSideList(pageRef.current === 'schedule' || pageRef.current === 'dashboard' ? pageRef.current : '')
+    if (pageRef.current !== 'job') setSideList(pageRef.current === 'schedule' || pageRef.current === 'dashboard' ? pageRef.current : split && (pageRef.current === 'new' || pageRef.current === 'clientEdit') ? sideList : '')
     if (pageRef.current === 'dashboard') {
       const card = document.querySelector<HTMLElement>(`[data-history-job-id="${CSS.escape(id)}"]`)
       jobsScrollRef.current = { id, top: card?.getBoundingClientRect().top ?? 0, scrollY: window.scrollY }
@@ -2128,6 +2132,7 @@ function App() {
     unlockWebChime()
     setMenuOpen(false)
     newJobReturnPageRef.current = resolveReturnPage('schedule')
+    setSideList('schedule')
     setPage('new')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -2181,12 +2186,93 @@ function App() {
     const observer = new ResizeObserver(measure)
     observer.observe(bar)
     return () => observer.disconnect()
-  }, [page])
+  }, [page, split, sideList])
 
   const focusDay = scheduleDay.day || todayDate
   const visitsByDay = new Map(scheduleGroups.map(group => [group.date, group.jobs.length]))
   const closedDays = new Set(availabilityBlocks.filter(block => block.all_day).map(block => normalizeBookingDateValue(block.blocked_date)))
   const searching = Boolean(query.trim())
+
+  // On a wide screen the list stays on the left and the open order, client or form takes the rest.
+  const openList: SideList = !split ? '' : page === 'schedule' || page === 'dashboard' || page === 'clients' ? page
+    : page === 'job' || page === 'new' || (page === 'clientEdit' && sideList === 'clients') ? sideList : ''
+  const showList = (next: 'schedule' | 'dashboard') => {
+    if (!openList || (page !== 'job' && page !== 'new')) { goToPage(next); return }
+    setSideList(next)
+    jobReturnPageRef.current = next
+  }
+  useEffect(() => {
+    if (isBookingPage || (isApiConfigured && !auth) || !openList || (page !== 'schedule' && page !== 'dashboard')) return
+    const first = page === 'schedule' ? nextVisit(scheduleGroups, todayDate) || scheduleGroups[0]?.jobs[0] : jobHistory[0]
+    if (first) openJob(first.id)
+  })
+
+  const scheduleTopbar = (current: Page | SideList) => <header className="topbar schedule-topbar" ref={topbarRef}>
+          <div className="page-title">
+            <h1><small>{todayLabel}</small>Schedule</h1>
+            <button type="button" className="ui-icon" aria-label={searchOpen || searching ? 'Close search' : 'Search orders'} aria-expanded={searchOpen || searching} onClick={() => { setSearchOpen(!(searchOpen || searching)); setQuery('') }}>{searchOpen || searching ? <X size={22} /> : <Search size={22} />}</button>
+            {canAssignTechnicians ? <button type="button" className="ui-icon" aria-label="Time off" title="Time off" onClick={openTimeOff}><CalendarOff size={22} /></button> : null}
+          </div>
+          {searchOpen || searching ? <label className="ui-find"><Search size={20} /><input autoFocus type="search" aria-label="Search orders" value={query} onChange={event => setQuery(event.target.value)} placeholder="Client, phone, address, order number" /></label> : null}
+          <div className="ui-seg" role="group" aria-label="Schedule or history">
+            <button type="button" aria-pressed={current === 'schedule'} onClick={() => showList('schedule')}>Upcoming{searching ? ` ${activeScheduleJobs.length}` : ''}</button>
+            <button type="button" aria-pressed={current === 'dashboard'} onClick={() => showList('dashboard')}>History{searching ? ` ${jobHistory.length}` : ''}</button>
+          </div>
+          {current === 'schedule' && !searching ? <WeekStrip day={viewedDay || focusDay} today={todayDate} visits={visitsByDay} closed={closedDays} onChoose={day => { setViewedDay(day); setScheduleDay(current => ({ day, request: current.request + 1 })) }} /> : null}
+        </header>
+  const historyList = () => <JobHistoryList
+            jobs={jobHistory}
+            selectedId={openList && page === 'job' ? activeId : undefined}
+            statusFilter={jobHistoryFilter}
+            onChangeStatusFilter={setJobHistoryFilter}
+            loading={jobsLoadState.loading}
+            error={jobsLoadState.error}
+            totalJobs={jobs.length}
+            filteredJobs={searchedJobs.length}
+            orderNumbers={orderNumbers}
+            onOpenJob={openJob}
+          />
+  const scheduleList = () => <ScheduleTimeline
+            groups={scheduleGroups}
+            selectedId={openList && page === 'job' ? activeId : undefined}
+            blocks={availabilityBlocks}
+            onDeleteTimeOff={setTimeOffToDelete}
+            loading={jobsLoadState.loading}
+            error={jobsLoadState.error}
+            totalJobs={jobs.length}
+            filteredJobs={activeScheduleJobs.length}
+            showingSearchResults={searching}
+            orderNumbers={orderNumbers}
+            todayDate={todayDate}
+            focusDate={focusDay}
+            focusRequest={scheduleDay.request}
+            onViewDay={setViewedDay}
+            onOpenJob={openJob}
+            onDoneJob={(id) => updateStatus(id, 'complete')}
+            onCancelJob={(id) => updateStatus(id, 'canceled')}
+            onDeleteJob={deleteOrder}
+          />
+  const clientsList = () => <ClientsPage
+            jobs={listedJobs}
+            directory={clientsWithoutOrders}
+            openId={openList ? activeId : undefined}
+            openFirst={openList === 'clients' && page === 'clients'}
+            drafts={jobDrafts}
+            onResumeDraft={draft => {
+              if (openList && !leavesOpenJob()) return
+              setSideList('schedule')
+              newJobIdRef.current = draft.id
+              setForm({ customer: draft.customer, phone: draft.phone, email: draft.email || '', address: draft.address, appliance: draft.appliance, issue: draft.issue, details: draft.details || '', jobText: draft.jobText || '', date: draft.date, window: draft.window })
+              setSelectedCoords({ lat: draft.lat, lng: draft.lng })
+              setBookingConflict(false)
+              newJobReturnPageRef.current = 'clients'
+              setPage('new')
+              window.scrollTo({ top: 0, behavior: 'instant' })
+            }}
+            orderNumbers={orderNumbers}
+            onAddClient={openNewJob}
+            onEditClient={id => { if (!openList || leavesOpenJob()) openClient(id) }}
+          />
 
   if (isBookingPage) {
     return (
@@ -2233,16 +2319,17 @@ function App() {
             <span>Alex Appliance Repair</span>
           </button>
           <h2>More</h2>
+          <SideToggle />
           <button className="menu-close ui-icon" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)}>
             <X size={22} />
           </button>
         </div>
         <button className="ui-btn go side-new" type="button" onClick={openNewJob}><Plus size={20} />New job</button>
         <nav className="side-nav" aria-label="Main">
-          <button className="in-tabs" aria-current={page === 'schedule' || page === 'dashboard' || (page === 'job' && sideList) ? 'page' : undefined} type="button" onClick={() => goToPage('schedule')}>
+          <button className="in-tabs" aria-current={page === 'schedule' || page === 'dashboard' || (page === 'job' && sideList && sideList !== 'clients') ? 'page' : undefined} type="button" onClick={() => goToPage('schedule')}>
             <CalendarDays size={20} /><span>Schedule</span>
           </button>
-          <button className="in-tabs" aria-current={page === 'clients' || page === 'clientEdit' ? 'page' : undefined} type="button" onClick={() => goToPage('clients')}>
+          <button className="in-tabs" aria-current={page === 'clients' || page === 'clientEdit' || (page === 'job' && sideList === 'clients') ? 'page' : undefined} type="button" onClick={() => goToPage('clients')}>
             <UsersRound size={20} /><span>Clients</span>
           </button>
           {isOwner ? <button className="in-tabs" aria-current={page === 'receptionist' ? 'page' : undefined} type="button" onClick={() => goToPage('receptionist')}>
@@ -2279,83 +2366,17 @@ function App() {
         onNewJob={openNewJob}
         onMore={() => setMenuOpen(open => !open)}
       />}
-      {split && page === 'job' && sideList ? <aside className="job-side-list" aria-label={sideList === 'schedule' ? 'Upcoming visits' : 'Order history'}>
-        <h2>{sideList === 'schedule' ? 'Upcoming' : 'History'}</h2>
-        {sideList === 'schedule' ? <ScheduleTimeline key="side" embedded selectedId={activeId} groups={scheduleGroups} blocks={availabilityBlocks} onDeleteTimeOff={setTimeOffToDelete}
-          loading={jobsLoadState.loading} error={jobsLoadState.error} totalJobs={jobs.length} filteredJobs={activeScheduleJobs.length} showingSearchResults={searching}
-          orderNumbers={orderNumbers} todayDate={todayDate} onOpenJob={openJob} onDoneJob={id => updateStatus(id, 'complete')} onCancelJob={id => updateStatus(id, 'canceled')} onDeleteJob={deleteOrder} />
-          : <JobHistoryList jobs={jobHistory} selectedId={activeId} statusFilter={jobHistoryFilter} onChangeStatusFilter={setJobHistoryFilter} loading={jobsLoadState.loading} error={jobsLoadState.error}
-            totalJobs={jobs.length} filteredJobs={searchedJobs.length} orderNumbers={orderNumbers} onOpenJob={openJob} />}
+      {openList ? <aside className="job-side-list" aria-label={openList === 'schedule' ? 'Upcoming visits' : openList === 'dashboard' ? 'Order history' : 'Clients'}>
+        {openList === 'clients' ? clientsList() : <>{scheduleTopbar(openList)}{openList === 'schedule' ? scheduleList() : historyList()}</>}
       </aside> : null}
-      <section className={`workspace page-${page}${page === 'job' ? ` job-workspace${split && sideList ? ' with-side-list' : ''}` : ''}`}>
-        {page === 'schedule' || page === 'dashboard' ? <header className="topbar schedule-topbar" ref={topbarRef}>
-          <div className="page-title">
-            <h1><small>{todayLabel}</small>Schedule</h1>
-            <button type="button" className="ui-icon" aria-label={searchOpen || searching ? 'Close search' : 'Search orders'} aria-expanded={searchOpen || searching} onClick={() => { setSearchOpen(!(searchOpen || searching)); setQuery('') }}>{searchOpen || searching ? <X size={22} /> : <Search size={22} />}</button>
-            {canAssignTechnicians ? <button type="button" className="ui-icon" aria-label="Time off" title="Time off" onClick={openTimeOff}><CalendarOff size={22} /></button> : null}
-          </div>
-          {searchOpen || searching ? <label className="ui-find"><Search size={20} /><input autoFocus type="search" aria-label="Search orders" value={query} onChange={event => setQuery(event.target.value)} placeholder="Client, phone, address, order number" /></label> : null}
-          <div className="ui-seg" role="group" aria-label="Schedule or history">
-            <button type="button" aria-pressed={page === 'schedule'} onClick={() => goToPage('schedule')}>Upcoming{searching ? ` ${activeScheduleJobs.length}` : ''}</button>
-            <button type="button" aria-pressed={page === 'dashboard'} onClick={() => goToPage('dashboard')}>History{searching ? ` ${jobHistory.length}` : ''}</button>
-          </div>
-          {page === 'schedule' && !searching ? <WeekStrip day={viewedDay || focusDay} today={todayDate} visits={visitsByDay} closed={closedDays} onChoose={day => { setViewedDay(day); setScheduleDay(current => ({ day, request: current.request + 1 })) }} /> : null}
-        </header> : page === 'job' ? null : <header className={`topbar back-topbar${page === 'clients' || page === 'receptionist' ? ' root' : ''}`}>
+      <section className={`workspace page-${page}${page === 'job' ? ' job-workspace' : ''}${openList ? ` with-side-list beside-${openList}` : ''}`}>
+        {openList && (page === 'schedule' || page === 'dashboard' || page === 'clients') ? null : page === 'schedule' || page === 'dashboard' ? scheduleTopbar(page) : page === 'job' ? null : <header className={`topbar back-topbar${page === 'clients' || page === 'receptionist' ? ' root' : ''}`}>
           <button className="ui-icon" type="button" aria-label="Back" onClick={handleAppBack}><ArrowLeft size={22} /></button>
         </header>}
 
-          {page === 'inventory' && auth?.user.role === 'owner' ? <InventoryPage token={authToken || ''}/> : page === 'receptionist' && auth?.user.role === 'owner' ? <ReceptionistPage token={authToken || ''} callId={receptionistCallId} onSeen={onCallsSeen} onDetailClosed={onCallDetailClosed} onOpenJob={id => void openReceptionistRecord(id, 'job')} onOpenCustomer={id => void openReceptionistRecord(id, 'clientEdit')} /> : page === 'statistics' && auth?.user.role === 'owner' ? <StatisticsPage token={authToken} view={statisticsView} onViewChange={setStatisticsView} orderNumbers={orderNumbers} onOpenJob={id => openReceptionistRecord(id, 'job', 'statistics')} /> : page === 'dashboard' ? (
-          <JobHistoryList
-            jobs={jobHistory}
-            statusFilter={jobHistoryFilter}
-            onChangeStatusFilter={setJobHistoryFilter}
-            loading={jobsLoadState.loading}
-            error={jobsLoadState.error}
-            totalJobs={jobs.length}
-            filteredJobs={searchedJobs.length}
-            orderNumbers={orderNumbers}
-            onOpenJob={openJob}
-          />
-        ) : page === 'schedule' ? (
-          <ScheduleTimeline
-            groups={scheduleGroups}
-            blocks={availabilityBlocks}
-            onDeleteTimeOff={setTimeOffToDelete}
-            loading={jobsLoadState.loading}
-            error={jobsLoadState.error}
-            totalJobs={jobs.length}
-            filteredJobs={activeScheduleJobs.length}
-            showingSearchResults={searching}
-            orderNumbers={orderNumbers}
-            todayDate={todayDate}
-            focusDate={focusDay}
-            focusRequest={scheduleDay.request}
-            onViewDay={setViewedDay}
-            onOpenJob={openJob}
-            onDoneJob={(id) => updateStatus(id, 'complete')}
-            onCancelJob={(id) => updateStatus(id, 'canceled')}
-            onDeleteJob={deleteOrder}
-          />
-        ) : page === 'clients' ? (
-          <ClientsPage
-            jobs={listedJobs}
-            directory={clientsWithoutOrders}
-            drafts={jobDrafts}
-            onResumeDraft={draft => {
-              newJobIdRef.current = draft.id
-              setForm({ customer: draft.customer, phone: draft.phone, email: draft.email || '', address: draft.address, appliance: draft.appliance, issue: draft.issue, details: draft.details || '', jobText: draft.jobText || '', date: draft.date, window: draft.window })
-              setSelectedCoords({ lat: draft.lat, lng: draft.lng })
-              setBookingConflict(false)
-              newJobReturnPageRef.current = 'clients'
-              setPage('new')
-              window.scrollTo({ top: 0, behavior: 'instant' })
-            }}
-            orderNumbers={orderNumbers}
-            onAddClient={openNewJob}
-            onEditClient={openClient}
-          />
-        ) : page === 'clientEdit' ? (
+          {page === 'inventory' && auth?.user.role === 'owner' ? <InventoryPage token={authToken || ''}/> : page === 'receptionist' && auth?.user.role === 'owner' ? <ReceptionistPage token={authToken || ''} callId={receptionistCallId} onSeen={onCallsSeen} onDetailClosed={onCallDetailClosed} onOpenJob={id => void openReceptionistRecord(id, 'job')} onOpenCustomer={id => void openReceptionistRecord(id, 'clientEdit')} /> : page === 'statistics' && auth?.user.role === 'owner' ? <StatisticsPage token={authToken} view={statisticsView} onViewChange={setStatisticsView} orderNumbers={orderNumbers} onOpenJob={id => openReceptionistRecord(id, 'job', 'statistics')} /> : openList && (page === 'schedule' || page === 'dashboard' || page === 'clients') ? null : page === 'dashboard' ? historyList() : page === 'schedule' ? scheduleList() : page === 'clients' ? clientsList() : page === 'clientEdit' ? (
           <ClientEditPage
+            key={openList ? activeId : undefined}
             jobs={listedJobs}
             orderNumbers={orderNumbers}
             client={activeDirectoryClient ?? activeJob}
@@ -6104,7 +6125,6 @@ export function ScheduleTimeline({
   focusDate = todayDate,
   focusRequest = 0,
   onViewDay,
-  embedded = false,
   selectedId,
   onOpenJob,
   onDoneJob,
@@ -6124,7 +6144,6 @@ export function ScheduleTimeline({
   focusDate?: string
   focusRequest?: number
   onViewDay?: (day: string) => void
-  embedded?: boolean
   selectedId?: string
   onOpenJob: (id: string) => void
   onDoneJob: (id: string) => void
@@ -6138,21 +6157,16 @@ export function ScheduleTimeline({
   const goingTo = useRef('')
   const datedGroups = ensureScheduleGroup(ensureScheduleGroup(groups, todayDate), focusDate)
   const visibleGroups = withTimeOffDates(showingSearchResults || loading || error ? groups : datedGroups, showingSearchResults ? [] : blocks)
-  const nextJob = showingSearchResults || embedded ? null : nextVisit(groups, todayDate)
+  const nextJob = showingSearchResults ? null : nextVisit(groups, todayDate)
 
   useLayoutEffect(() => {
     if (loading || error || showingSearchResults) return
     const target = `${todayDate}:${focusDate}:${focusRequest}`
     if (positionedDate.current === target) return
-    const row = timelineRef.current?.querySelector<HTMLElement>(`[data-day="${embedded ? todayDate : focusDate}"]`)
+    const row = timelineRef.current?.querySelector<HTMLElement>(`[data-day="${focusDate}"]`)
     if (!row) return
     const first = !positionedDate.current
     positionedDate.current = target
-    if (embedded) {
-      const list = timelineRef.current?.parentElement
-      if (list) list.scrollTop = row.offsetTop - 60
-      return
-    }
     if (!first) goingTo.current = focusDate
     row.scrollIntoView({ block: 'start', behavior: first ? 'instant' : 'smooth' })
     if (!first) return
@@ -6163,7 +6177,7 @@ export function ScheduleTimeline({
       if (!cancelled && window.scrollY === initialScroll) row.scrollIntoView({ block: 'start', behavior: 'instant' })
     })
     return () => { cancelled = true }
-  }, [loading, error, showingSearchResults, todayDate, focusDate, focusRequest, embedded])
+  }, [loading, error, showingSearchResults, todayDate, focusDate, focusRequest])
 
   // Tells which day is under the date strip. While a tapped date is being scrolled to, the days it passes are not reported.
   useEffect(() => {
@@ -6195,14 +6209,15 @@ export function ScheduleTimeline({
     }
     report()
     if (goingTo.current) releaseAfter(600)
-    window.addEventListener('scroll', onScroll, { passive: true })
+    // Capture: on a wide screen the schedule scrolls in its own column.
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true })
     window.addEventListener('resize', onScroll)
     window.addEventListener('wheel', release, { passive: true })
     window.addEventListener('touchmove', release, { passive: true })
     return () => {
       cancelAnimationFrame(frame)
       window.clearTimeout(timer)
-      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('scroll', onScroll, { capture: true })
       window.removeEventListener('resize', onScroll)
       window.removeEventListener('wheel', release)
       window.removeEventListener('touchmove', release)
@@ -6232,7 +6247,7 @@ export function ScheduleTimeline({
   }
 
   return (
-    <section ref={timelineRef} className={`schedule-timeline${embedded ? ' embedded' : ''}`} aria-label="Scheduled jobs">
+    <section ref={timelineRef} className="schedule-timeline" aria-label="Scheduled jobs">
       {visibleGroups.map(group => {
         const heading = dayHeading(group.date, todayDate)
         return (
@@ -7946,6 +7961,8 @@ function CustomerSearch({ jobs, value, onChange, onSelect, field = 'customer', w
 function ClientsPage({
   jobs,
   directory,
+  openId,
+  openFirst,
   drafts,
   onResumeDraft,
   orderNumbers,
@@ -7954,6 +7971,8 @@ function ClientsPage({
 }: {
   jobs: Job[]
   directory: Job[]
+  openId?: string
+  openFirst: boolean
   drafts: Job[]
   onResumeDraft: (draft: Job) => void
   orderNumbers: Map<string, string>
@@ -7973,8 +7992,15 @@ function ClientsPage({
   }
   const orderCounts = new Map<string, number>()
   for (const job of jobs) orderCounts.set(customerIdentity(job), (orderCounts.get(customerIdentity(job)) || 0) + 1)
+  const openJob = jobs.find(job => job.id === openId)
+  const openCard = openJob ? customerCards.get(customerIdentity(openJob))?.id : openId
+  // Beside the list a client is always open: the one of the order that was open, or the newest.
+  const first = openFirst ? openCard || customerCards.values().next().value?.id || visibleDirectory[0]?.id : undefined
+  useEffect(() => { if (first) onEditClient(first) }, [first]) // eslint-disable-line react-hooks/exhaustive-deps
+  const page = useRef<HTMLElement>(null)
+  useEffect(() => { if (openCard) page.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' }) }, [openCard])
   return (
-    <section className="clients-page">
+    <section className="clients-page" ref={page}>
       <div className="page-title">
         <h1><small>{new Set([...customerCards.keys(), ...visibleDrafts.map(customerIdentity)]).size + visibleDirectory.length} clients</small>Clients</h1>
         <button className="ui-btn small" type="button" onClick={onAddClient}><UserPlus size={19} />New client</button>
@@ -7997,7 +8023,7 @@ function ClientsPage({
       <div className="client-list ui-items">
         {[...customerCards.entries()].map(([identity, client]) => {
           const orders = orderCounts.get(identity) || 1
-          return <button className="ui-item client-profile-card" key={`client-${client.id}`} type="button" onClick={() => onEditClient(client.id)}>
+          return <button className="ui-item client-profile-card" aria-current={client.id === openCard || undefined} key={`client-${client.id}`} type="button" onClick={() => onEditClient(client.id)}>
             <span className="ui-avatar" aria-hidden="true">{client.customer.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>
             <span><strong>{client.customer}</strong><small>{client.phone}{client.email ? `, ${client.email}` : ''}</small><small>{client.address}</small><small>{orders} {orders === 1 ? 'order' : 'orders'}</small></span>
             <ChevronRight size={20} />
@@ -8007,7 +8033,7 @@ function ClientsPage({
       {visibleDirectory.length ? <>
         <h2>Clients from Workiz</h2>
         <div className="client-directory ui-items">
-          {visibleDirectory.map(client => <button className="ui-item client-directory-card" key={client.id} type="button" onClick={() => onEditClient(client.id)}>
+          {visibleDirectory.map(client => <button className="ui-item client-directory-card" aria-current={client.id === openCard || undefined} key={client.id} type="button" onClick={() => onEditClient(client.id)}>
             <span className="ui-avatar" aria-hidden="true">{client.customer.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>
             <span><strong>{client.customer}</strong><small>{client.phone}{client.email ? `, ${client.email}` : ''}</small><small>{client.address}</small></span>
             <ChevronRight size={20} />

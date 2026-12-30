@@ -424,12 +424,6 @@ button.ui-line:hover { background: #faf9f6; }
   .ui-sheet[open], .crm-ui .modal-backdrop, .crm-ui .invoice-preview-backdrop { align-items: center; padding: 24px; }
   .ui-sheet > section, .crm-ui .payment-modal { max-width: 520px; border-radius: 18px; }
   .crm-ui .invoice-preview { border-radius: 18px; }
-  .job-side-list { position: fixed; z-index: 3; left: var(--side); top: 0; bottom: 0; width: 380px; overflow-y: auto; overscroll-behavior: contain; background: var(--ground); border-right: 1px solid var(--line2); scrollbar-width: thin; }
-  .job-side-list > h2 { position: sticky; top: 0; z-index: 2; background: var(--ground); padding: 20px 16px 8px; font-size: 20px; }
-  .job-side-list .schedule-timeline { padding: 0 16px 28px; }
-  .job-side-list .job-history-status-filters { padding: 4px 16px 12px; }
-  .job-side-list .job-history-list { margin: 0 16px 28px; }
-  .crm-ui .workspace.with-side-list { margin-left: calc(var(--side) + 380px); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .ui-sheet[open] > section, .crm-ui .payment-modal, .crm-ui .invoice-preview { animation: ui-up .18s ease-out; }

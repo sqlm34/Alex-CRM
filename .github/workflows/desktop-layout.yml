@@ -1,0 +1,71 @@
+name: Computer layout checks
+on:
+  push:
+    branches: [claude/desktop-layout]
+permissions:
+  contents: read
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -b
+      - run: npx playwright install --with-deps chromium
+      - name: Live site files with the patch
+        run: |
+          git fetch --depth 1 origin main
+          mkdir -p "$RUNNER_TEMP/before" && git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/before"
+          node scripts/desktop-site.mjs "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
+      - name: Walk on the files that would be released
+        run: BEFORE="$RUNNER_TEMP/before" AFTER="$RUNNER_TEMP/after" node scripts/desktop.browser.mjs
+      # Invented people and prices only. Printed as text, so they can be read where GitHub's file storage is out of reach.
+      - name: Pictures
+        if: always()
+        run: |
+          for picture in artifacts/desktop/*.png; do echo "PICTURE $(basename "$picture")"; base64 -w 8000 "$picture"; done
+          echo "PICTURE end"
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx eslint src/App.tsx src/crmUi.tsx src/ReceptionistPage.tsx
+        continue-on-error: true
+      - run: npx playwright install --with-deps chromium
+      - name: The same walk on a build of the source
+        run: |
+          VITE_API_URL=https://alex-crm-api.alexeasyrepair.workers.dev VITE_NESTWISE_SYNC_UI=true npx vite build --outDir "$RUNNER_TEMP/built"
+          AFTER="$RUNNER_TEMP/built" node scripts/desktop.browser.mjs
+  everything-else:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: webhook_test
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: webhook_test
+        ports: ['55439:5432']
+        options: >-
+          --health-cmd "pg_isready -U webhook_test -d webhook_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          GOOGLE_ACTIONS_TEST_PORT: '55439'
+          STRIPE_WEBHOOK_TEST_PORT: '55439'

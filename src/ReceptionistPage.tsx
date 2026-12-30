@@ -4,6 +4,7 @@ import { ArrowLeft, Bell, CalendarDays, ChartNoAxesColumn, Check, ChevronRight, 
 import { callDate, callTimeZone, groupCallsByDate } from '../shared/receptionist-calendar'
 import { callLocationMap, type CallLocation, type summarizeCallLocations } from '../shared/receptionist-location'
 import { dayHeading } from './crmDates'
+import { useMedia } from './crmUi'
 import { onPushSync } from './notifications'
 import { configuredApiUrl } from './api'
 import { defaultReceptionistSettings, type ReceptionistSettings } from '../shared/receptionist'
@@ -74,14 +75,17 @@ export function ReceptionistPage({ token, callId = '', onSeen, onDetailClosed, o
   const audioRequest = useRef(0)
   const swipeStart = useRef<{ x: number; y: number; time: number } | null>(null)
   const selectedId = selected?.id
+  // On a wide screen the open call stands beside the list instead of covering it.
+  const split = useMedia('(min-width: 1120px)')
   useEffect(() => {
     if (!selectedId) return
     const dialog = detailDialog.current
+    if (split) { dialog?.show(); return () => dialog?.close() }
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     dialog?.showModal()
     return () => { onDetailClosed?.(); dialog?.close(); document.body.style.overflow = overflow }
-  }, [selectedId, onDetailClosed])
+  }, [selectedId, onDetailClosed, split])
   const [callbackPhone, setCallbackPhone] = useState('')
   const request = useCallback(async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
     const result = await fetch(`${configuredApiUrl}/api/receptionist${path}`, { ...init,
@@ -257,8 +261,10 @@ export function ReceptionistPage({ token, callId = '', onSeen, onDetailClosed, o
   const waiting = calls.filter(call => showCallInTab(call, 'Callbacks')).length
   const openTab = (next: Tab) => { tabChosen.current = true; setTab(next); setSelected(null); setCallbackPhone(''); window.scrollTo({ top: 0 }) }
   const isMenu = tab === 'Emily settings'
+  const firstCall = split && isCallTab && !busy && !deleting && !selected ? callGroups[0]?.calls[0] : undefined
+  useEffect(() => { if (firstCall) void view(firstCall) }, [firstCall]) // eslint-disable-line react-hooks/exhaustive-deps
   const settingsTab = settingsTabs.find(item => item.tab === tab)
-  return <section className="receptionist-page" aria-label="Calls">
+  return <section className={`receptionist-page${split && isCallTab ? ' with-detail' : ''}`} aria-label="Calls">
     <header className="page-title">
       {isCallTab ? null : <button type="button" className="ui-icon" data-calls-back aria-label={isMenu ? 'Back to calls' : 'Back to Emily settings'} onClick={() => openTab(isMenu ? waiting ? 'Callbacks' : 'Calls' : 'Emily settings')}><ArrowLeft size={22} /></button>}
       <h1>{isCallTab ? 'Calls' : isMenu ? 'Emily settings' : settingsTab?.title || tab}</h1>
@@ -295,7 +301,7 @@ export function ReceptionistPage({ token, callId = '', onSeen, onDetailClosed, o
       {!busy && !callGroups.length && <p className="ui-none">{tab === 'Callbacks' ? 'Nobody is waiting for a call' : 'No calls'}</p>}
       {callGroups.map(group => { const heading = dayHeading(group.date, callDate()); return <section key={group.date}>
         <h2 className="schedule-day-heading">{group.date === callDate() ? 'Today' : heading.name}<span>{heading.date}</span></h2>
-        <div className="ui-items">{group.calls.map(call => <button type="button" className="ui-item receptionist-call-card" key={call.id} onClick={() => void view(call)}>
+        <div className="ui-items">{group.calls.map(call => <button type="button" className="ui-item receptionist-call-card" aria-current={(split && call.id === selectedId) || undefined} key={call.id} onClick={() => void view(call)}>
           <span>
             <strong>{call.customer || 'Unknown caller'}</strong>
             <small>{call.caller_phone || (call.phone_last_four ? `Ending in ${call.phone_last_four}` : 'Number not provided')}</small>
@@ -324,7 +330,7 @@ export function ReceptionistPage({ token, callId = '', onSeen, onDetailClosed, o
           const touch = event.changedTouches[0]
           if (!deleting && start && touch && touch.clientX - start.x >= 80 && Math.abs(touch.clientY - start.y) < 50 && Date.now() - start.time < 1200) setSelected(null)
         }}>
-        <header><button type="button" className="ui-icon" autoFocus disabled={deleting} data-receptionist-detail-back aria-label="Back to calls" title="Back to calls" onClick={() => setSelected(null)}><ArrowLeft size={22} /></button><span>{selected.channel === 'web' ? 'Website voice booking' : 'Phone call with Emily'}</span><span className={`ui-tag ${callTone(selected)}`}>{callResult(selected)}</span></header>
+        <header>{split ? null : <button type="button" className="ui-icon" autoFocus disabled={deleting} data-receptionist-detail-back aria-label="Back to calls" title="Back to calls" onClick={() => setSelected(null)}><ArrowLeft size={22} /></button>}<span>{selected.channel === 'web' ? 'Website voice booking' : 'Phone call with Emily'}</span><span className={`ui-tag ${callTone(selected)}`}>{callResult(selected)}</span></header>
         <section className="receptionist-detail-content">
           <h2 id="receptionist-detail-title">{selected.customer || selected.caller_phone || 'Call details'}</h2>
           <p className="ui-none">{[callbackPhone || selected.caller_phone, selected.started_at && new Date(selected.started_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: callTimeZone }), duration(selected)].filter(Boolean).join(', ')}</p>

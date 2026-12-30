@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { CalendarDays, ChevronLeft, ChevronRight, Headset, Menu, Plus, UsersRound, X } from 'lucide-react'
 import { addDays, dayDate, dayText } from './crmDates'
@@ -57,6 +57,17 @@ export function Sheet({ title, note, onClose, children, footer, className = '' }
       {footer ? <footer>{footer}</footer> : null}
     </section>
   </dialog>, document.body)
+}
+
+// Folds the side menu into a column of icons. The choice is kept on this computer.
+export function SideToggle() {
+  const [small, setSmall] = useState(() => { try { return localStorage.getItem('alex-crm-side') === 'small' } catch { return false } })
+  useLayoutEffect(() => { document.documentElement.classList.toggle('side-small', small) }, [small])
+  const label = small ? 'Expand menu' : 'Collapse menu'
+  return <button type="button" className="side-toggle" aria-label={label} title={label} aria-expanded={!small} onClick={() => {
+    setSmall(!small)
+    try { localStorage.setItem('alex-crm-side', small ? 'full' : 'small') } catch { /* The choice lasts until the page is closed. */ }
+  }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 3v18" /><path d={small ? 'm14 9 3 3-3 3' : 'm16 15-3-3 3-3'} /></svg></button>
 }
 
 export type TabPage = 'schedule' | 'clients' | 'receptionist'
