@@ -77,7 +77,12 @@ async function open(width, height, app = false) {
   if (app) await page.addInitScript(() => {
     const reader = { enableBluetooth: { enabled: true }, getCapabilities: { stripePaymentProtocolVersion: 2, supportsExternalClientSecret: true }, collectPayment: { paymentIntentId: 'pi_invented', status: 'succeeded' } }
     window.CapacitorCustomPlatform = { name: 'android', plugins: {} }
-    window.Capacitor = { PluginHeaders: [{ name: 'StripeTerminal', methods: Object.keys(reader).map(name => ({ name, rtype: 'promise' })) }], nativePromise: async (plugin, method) => reader[method] }
+    // The app's own plugins answer too, as on a phone. Without them the page would load their web versions, and those bring an old copy of the CRM.
+    const plugin = (name, methods) => ({ name, methods: [...methods.map(name => ({ name, rtype: 'promise' })), { name: 'addListener' }, { name: 'removeListener' }] })
+    window.Capacitor = {
+      PluginHeaders: [plugin('StripeTerminal', Object.keys(reader)), plugin('App', ['exitApp']), plugin('PushNotifications', ['checkPermissions', 'requestPermissions', 'createChannel', 'register', 'unregister'])],
+      nativePromise: async (plugin, method) => reader[method] || { display: 'denied', receive: 'denied' }, nativeCallback: async () => 'listener',
+    }
   })
   await page.addInitScript(auth => localStorage.setItem('alex-crm-auth', auth), JSON.stringify({ token: lab.token, user: (await lab.api('GET', 'auth/me', undefined, lab.token)).data }))
   await page.goto(`${origin}/`)
