@@ -61,7 +61,7 @@ test('real public booking normalizer and API wrapper pass only the validated sou
     bookingServices:()=>['Washer repair'],bookingWindows:()=>['9:00 AM - 11:00 AM'],
     calculateBookingRisk:async()=>({score:0,decision:'ALLOW',reasons:[]}),highestRiskDecision:()=> 'ALLOW',
     normalizeRiskReasons:()=>[],recordBookingRiskEvent:async()=>{},createJobId:()=> 'J-TEST',
-    normalizeNullableJobText:x=>x,ApiHttpError:Error,
+    normalizeNullableJobText:x=>x,ApiHttpError:Error,isBlockedClient:async()=>false,
   })
   for(const booking_source of ['google_maps','google','website',undefined,'invalid']) {
     const payload={customer:'Test',phone:'5555555555',email:'test@example.test',address:'Test address',appliance:'Washer repair',issue:'Test only',model_photo_names:['test.jpg'],service_date:'2026-09-10',service_window:'9:00 AM - 11:00 AM',booking_source}
