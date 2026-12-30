@@ -6,6 +6,7 @@ import { authenticate, challenge, digest, guestPrincipal, McpError, requireScope
 import { confirmationPage } from './confirmation'
 import { guestConfirmationPage } from './guestConfirmation'
 import { explain } from './messages'
+import { claudeInstructions, claudePending, claudeTools } from './claude'
 
 export type McpBackend = {
   limit(key: string): Promise<boolean>
@@ -44,6 +45,41 @@ async function reportOutage(backend: McpBackend, where: string, error: unknown) 
 function result(value: Record<string, unknown>) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], structuredContent: value }
 }
+/** The booking a customer makes without an account: saved only after the button on the review page. */
+async function guestBooking(env: McpEnv, backend: McpBackend, args: unknown, principal: Principal | null, channel?: 'claude') {
+  guestConfirmationPage(env)
+  const details = guestBookingInput.parse(args)
+  const identity: Principal = { ...await guestPrincipal(details.idempotencyKey, details.phone, Boolean(principal?.phone) && principal?.phone === details.phone), ...(channel ? { channel } : {}) }
+  const { confirmationToken: _unused, email, ...booking } = details
+  await backend.audit('createBooking', identity.id, 'started')
+  return backend.execute('createBooking', { ...booking, idempotencyKey: details.idempotencyKey.toLowerCase(), email: z.email().safeParse(email).success ? email : '' }, identity)
+}
+async function failure(backend: McpBackend, name: string, error: unknown) {
+  const code = error instanceof McpError ? error.code : error instanceof z.ZodError ? 'invalid_input' : 'temporarily_unavailable'
+  await reportOutage(backend, name, error)
+  const phone = await backend.contactPhone?.().catch(() => '') || ''
+  return { ...result({ error: code, confirmed: false, message: explain(code, phone) }), isError: true }
+}
+/** /mcp/claude: the same booking for Claude, with the tools of claude.ts and no sign-in at all. */
+export function buildClaudeServer(env: McpEnv, backend: McpBackend) {
+  const server = new McpServer({ name: 'alex-appliance-repair', title: 'Alex Appliance Repair', version: '1.0.0' }, { jsonSchemaValidator: new CfWorkerJsonSchemaValidator(), instructions: claudeInstructions })
+  for (const { name, title, description, schema, readOnly } of claudeTools)
+    server.registerTool(name, { title, description, inputSchema: schema, annotations: { title, readOnlyHint: readOnly, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async args => {
+      try {
+        if (name === 'createBooking') {
+          if (env.MCP_WRITES_ENABLED !== 'true') throw new McpError('booking_disabled', 503)
+          const booked = await guestBooking(env, backend, args, null, 'claude')
+          return result(booked.confirmationRequired ? { ...booked, instruction: claudePending } : booked)
+        }
+        await backend.audit(name, null, 'started')
+        const value = await backend.execute(name, schema.parse(args), null)
+        if (name !== 'getBusinessInfo') return result(value)
+        const phone = await backend.contactPhone?.() || ''
+        return result({ ...value, website: 'https://alex-repair.com', changesAndCancellations: `By phone${phone ? ` at ${phone}` : ''}.` })
+      } catch (error) { return failure(backend, name, error) }
+    })
+  return server
+}
 export function buildServer(env: McpEnv, backend: McpBackend, principal: Principal | null, guest = false) {
   const server = new McpServer({ name: 'alex-appliance-repair', version: '1.0.0' }, {
     jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
@@ -68,23 +104,13 @@ export function buildServer(env: McpEnv, backend: McpBackend, principal: Princip
         }
         if (scope) requireScope(principal, scope)
         if (['createBooking', 'cancelBooking'].includes(name) && env.MCP_WRITES_ENABLED !== 'true') throw new McpError('booking_disabled', 503)
-        if (guestCreate) guestConfirmationPage(env)
-        else if (['createBooking', 'cancelBooking'].includes(name)) confirmationPage(env)
-        if (guestCreate) {
-          const details = guestBookingInput.parse(args)
-          const identity = await guestPrincipal(details.idempotencyKey, details.phone, Boolean(principal?.phone) && principal?.phone === details.phone)
-          const { confirmationToken: _unused, email, ...booking } = details
-          await backend.audit(name, identity.id, 'started')
-          return result(await backend.execute(name, { ...booking, idempotencyKey: details.idempotencyKey.toLowerCase(), email: z.email().safeParse(email).success ? email : '' }, identity))
-        }
+        if (guestCreate) return result(await guestBooking(env, backend, args, principal))
+        if (['createBooking', 'cancelBooking'].includes(name)) confirmationPage(env)
         // Audit failure prevents a mutation; never log arguments, tokens or customer data.
         await backend.audit(name, principal?.id || null, 'started')
         return result(await backend.execute(name, schema.parse(args), principal))
       } catch (error) {
-        const code = error instanceof McpError ? error.code : error instanceof z.ZodError ? 'invalid_input' : 'temporarily_unavailable'
-        await reportOutage(backend, name, error)
-        const phone = await backend.contactPhone?.().catch(() => '') || ''
-        return { ...result({ error: code, confirmed: false, message: explain(code, phone) }), isError: true,
+        return { ...await failure(backend, name, error),
           ...((scope && error instanceof McpError && [401, 403].includes(error.status)) ? { _meta: { 'mcp/www_authenticate': [challenge(env, scope)] } } : {}) }
       }
     })
@@ -94,6 +120,7 @@ export function buildServer(env: McpEnv, backend: McpBackend, principal: Princip
 export async function mcpRoute(request: Request, env: McpEnv, backendSource: McpBackend | ((principal: Principal | null) => McpBackend)): Promise<Response> {
   if (env.MCP_ENABLED !== 'true') return new Response('Not found', { status: 404 })
   let reporter: McpBackend | null = null
+  const claude = new URL(request.url).pathname === '/mcp/claude'
   const headers = new Headers({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
   try {
     env = resolveMcpConfig(env)
@@ -108,8 +135,9 @@ export async function mcpRoute(request: Request, env: McpEnv, backendSource: Mcp
       headers.set('Content-Type', 'text/plain; charset=utf-8')
       return new Response(env.MCP_DIRECTORY_CHALLENGE, { headers })
     }
+    if (claude && env.MCP_GUEST_BOOKING_ENABLED !== 'true') throw new McpError('not_found', 404)
     const origin = request.headers.get('Origin')
-    const allowed = [canonical.origin, ...(env.MCP_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)]
+    const allowed = [canonical.origin, ...(claude ? ['https://claude.ai', 'https://claude.com'] : []), ...(env.MCP_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)]
     if (origin && !allowed.includes(origin)) throw new McpError('invalid_origin', 403)
     if (origin) { headers.set('Access-Control-Allow-Origin', origin); headers.set('Vary', 'Origin') }
     headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, MCP-Protocol-Version')
@@ -133,7 +161,7 @@ export async function mcpRoute(request: Request, env: McpEnv, backendSource: Mcp
     const publicBackend = typeof backendSource === 'function' ? backendSource(null) : backendSource
     if (!await publicBackend.limit(await digest(`ip:${ip}`))) throw new McpError('rate_limited', 429)
     reporter = publicBackend
-    const principal = guestPageRoute ? null : await authenticate(request, env)
+    const principal = guestPageRoute || claude ? null : await authenticate(request, env)
     // Reviewers keep the signed-in flow: their bookings live in a separate database that the guest page never reads.
     const guestToolRoute = url.pathname === '/mcp' && env.MCP_GUEST_BOOKING_ENABLED === 'true' && !principal?.review
     // The published production endpoint must never select the reviewer database,
@@ -188,10 +216,10 @@ export async function mcpRoute(request: Request, env: McpEnv, backendSource: Mcp
       const user = requireScope(principal, input.action === 'createBooking' ? 'booking:create' : 'booking:cancel')
       return Response.json(await backend.approve(input, user, request), { headers })
     }
-    if (url.pathname !== '/mcp') throw new McpError('not_found', 404)
+    if (url.pathname !== '/mcp' && !claude) throw new McpError('not_found', 404)
     // HTTP challenges are needed by generic OAuth MCP clients, not only ChatGPT's tool metadata.
     const call = body as { method?: string; params?: { name?: string } }
-    if (call?.method === 'tools/call' && !(guestToolRoute && (!principal || call.params?.name === 'createBooking'))) {
+    if (!claude && call?.method === 'tools/call' && !(guestToolRoute && (!principal || call.params?.name === 'createBooking'))) {
       const definition = definitions.find(([name]) => name === call.params?.name)
       if (definition?.[2]) {
         try { requireScope(principal, definition[2]) }
@@ -201,7 +229,7 @@ export async function mcpRoute(request: Request, env: McpEnv, backendSource: Mcp
         }
       }
     }
-    const server = buildServer(env, backend, principal, guestToolRoute)
+    const server = claude ? buildClaudeServer(env, backend) : buildServer(env, backend, principal, guestToolRoute)
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     await server.connect(transport)
     try {
@@ -212,7 +240,7 @@ export async function mcpRoute(request: Request, env: McpEnv, backendSource: Mcp
   } catch (error) {
     const status = error instanceof McpError ? error.status : error instanceof z.ZodError ? 400 : 503
     if (reporter) await reportOutage(reporter, new URL(request.url).pathname, error)
-    if ([401, 403].includes(status) && !new URL(request.url).pathname.startsWith('/mcp/confirm/guest')) headers.set('WWW-Authenticate', challenge(env))
+    if ([401, 403].includes(status) && !claude && !new URL(request.url).pathname.startsWith('/mcp/confirm/guest')) headers.set('WWW-Authenticate', challenge(env))
     if (status === 429) headers.set('Retry-After', '60')
     return Response.json({ error: error instanceof McpError ? error.code : status === 400 ? 'invalid_input' : 'temporarily_unavailable' }, { status, headers })
   }

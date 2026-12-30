@@ -37,7 +37,7 @@ export function canonicalAppliance(value: string, offered: string[]) {
   return label && offered.includes(label) ? label : value
 }
 // Goes to the owner's job notes, which no customer document shows.
-const unverifiedPhoneNote = 'Booked in ChatGPT. The phone number is not verified: call the customer before the visit.'
+const unverifiedPhoneNote = (user: Principal) => `Booked in ${user.channel === 'claude' ? 'Claude' : 'ChatGPT'}. The phone number is not verified: call the customer before the visit.`
 const summary = (job: Record<string, any>) => ({ bookingId: job.id, status: job.status,
   date: job.service_date instanceof Date ? job.service_date.toISOString().slice(0, 10) : String(job.service_date).slice(0, 10), window: job.service_window, timezone: 'America/Indianapolis' })
 const readablePhone = (phone: string) => phone.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3')
@@ -75,9 +75,9 @@ export function createBackend(deps: Dependencies): McpBackend {
   async function loadGuestIntent(token: string) {
     const [row] = await deps.query("select principal,details from mcp_intents where token_hash=$1 and action='createBooking' and expires_at>now() and principal like 'guest:%'", [await digest(token)])
     if (!row) throw new McpError('confirmation_not_found', 404)
-    const { phoneVerified, ...stored } = row.details
+    const { phoneVerified, channel, ...stored } = row.details
     const details = storedGuestBookingInput.parse(stored)
-    const guest = await guestPrincipal(details.idempotencyKey, details.phone, phoneVerified === true)
+    const guest: Principal = { ...await guestPrincipal(details.idempotencyKey, details.phone, phoneVerified === true), ...(channel === 'claude' ? { channel } : {}) }
     if (guest.id !== row.principal) throw new McpError('confirmation_not_found', 404)
     return { details, guest }
   }
@@ -152,7 +152,7 @@ export function createBackend(deps: Dependencies): McpBackend {
             await eligible(await settings(), slotsInput.strip().parse(booking))
           } else { await owned(deps.query, user, cancelInput.parse(raw).bookingId) }
           const token = crypto.randomUUID()
-          await deps.query(`insert into mcp_intents(token_hash,principal,action,details,expires_at) values($1,$2,$3,$4::jsonb,now()+interval '30 minutes')`, [await digest(token), user.id, tool, JSON.stringify(user.phoneVerified ? { ...input, phoneVerified: true } : input)])
+          await deps.query(`insert into mcp_intents(token_hash,principal,action,details,expires_at) values($1,$2,$3,$4::jsonb,now()+interval '30 minutes')`, [await digest(token), user.id, tool, JSON.stringify({ ...input, ...(user.phoneVerified ? { phoneVerified: true } : {}), ...(user.channel ? { channel: user.channel } : {}) })])
           const confirmationUrl = user.guest ? `${deps.confirmationUrl}/guest#intent=${token}` : `${deps.confirmationUrl}?intent=${token}`
           return { confirmed: false, confirmationRequired: true, confirmationUrl, instruction: user.guest
             ? 'Ask the customer to open this page, review the details, and press Confirm appointment. The page shows the booking number after saving. To retrieve the result, retry with identical details and idempotencyKey. No appointment has been created yet.'
@@ -182,7 +182,7 @@ export function createBackend(deps: Dependencies): McpBackend {
             await deps.checkRisk(approval.session_id, booking.phone, booking.address)
             job = { id: deps.newJobId(), customer: booking.customer, phone: booking.phone, email: booking.email,
               address: new RegExp(`\\b${booking.zip}\\b`).test(booking.address) ? booking.address : `${booking.address}, ${booking.zip}`, appliance: eligibleBooking.service.appliance, issue: booking.service.issue,
-              details: '', job_text: user.guest && !user.phoneVerified ? unverifiedPhoneNote : '', service_date: booking.date, service_window: booking.window,
+              details: '', job_text: user.guest && !user.phoneVerified ? unverifiedPhoneNote(user) : '', service_date: booking.date, service_window: booking.window,
               status: 'scheduled', invoice: 0, paid: false, finance_items: [], payments: [], model_photo_attachments: [],
               created_by_user_id: null, booking_source: 'website', lat: null, lng: null }
             const receipt = { requestId: `mcp_${await digest(`${user.id}:${booking.idempotencyKey}`)}`, sessionId: approval.session_id, payloadHash }
@@ -194,8 +194,11 @@ export function createBackend(deps: Dependencies): McpBackend {
             const saved = rows.find(row => row.request_id === receipt.requestId && row.payload_hash === payloadHash && row.job?.id === job.id)
             if (!saved) throw new McpError('slot_unavailable', 409)
             job = saved.job
-            await query("update jobs set booking_source_detail='mcp_assistant' where id=$1", [job.id])
-            job.booking_source_detail = 'mcp_assistant'
+            // Until allowClaudeSource (health.ts) has widened the column, an order from Claude is saved under the older name rather than refused.
+            const [source] = await query(`update jobs set booking_source_detail=case when $2='claude_assistant' and exists
+              (select 1 from pg_constraint where conrelid='jobs'::regclass and conname='jobs_booking_source_detail_check' and pg_get_constraintdef(oid) not like '%claude_assistant%')
+              then 'mcp_assistant' else $2 end where id=$1 returning booking_source_detail`, [job.id, user.channel === 'claude' ? 'claude_assistant' : 'mcp_assistant'])
+            job.booking_source_detail = source?.booking_source_detail
           } else {
             const cancel = cancelInput.parse(raw)
             job = await owned(query, user, cancel.bookingId, true)

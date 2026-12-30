@@ -1,7 +1,7 @@
 name: MCP booking checks
 on:
   push:
-    branches: [feat/mcp-guest-booking]
+    branches: [feat/mcp-guest-booking, feat/claude-connector]
   pull_request:
     branches: [codex/crm-calls-inventory, source]
 permissions:

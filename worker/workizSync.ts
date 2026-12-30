@@ -701,8 +701,8 @@ export async function safelySyncWorkiz(sql: Sql, env: WorkizEnv, minimumGapSecon
 export function workizTrigger(method: string, path: string): 'change' | 'refresh' | null {
   if (method === 'OPTIONS' || method === 'HEAD') return null
   if (method !== 'GET' && (/^\/api\/jobs(?:\/[^/]+)?$/.test(path) || path === '/api/public/bookings' || /^\/api\/availability-blocks(?:\/[^/]+)?$/.test(path) || path.endsWith('/tools/createBooking'))) return 'change'
-  // An order made or canceled through ChatGPT syncs from its own notice (worker/index.ts), whichever page or tool it came from.
-  if (path === '/api/public/booking/availability' || (method === 'POST' && path === '/mcp') || path.endsWith('/tools/checkAvailability')) return 'refresh'
+  // An order made or canceled through ChatGPT or Claude syncs from its own notice (worker/index.ts), whichever page or tool it came from.
+  if (path === '/api/public/booking/availability' || (method === 'POST' && (path === '/mcp' || path === '/mcp/claude')) || path.endsWith('/tools/checkAvailability')) return 'refresh'
   return null
 }
 

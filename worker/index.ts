@@ -95,7 +95,7 @@ type Env = McpEnv & NestwiseEnvironment & GoogleActionsEnv & BookingNotification
 }
 
 type JobPayload = {
-  booking_source_detail?: 'actions_center' | 'voice_assistant' | 'phone_assistant' | 'mcp_assistant' | null
+  booking_source_detail?: 'actions_center' | 'voice_assistant' | 'phone_assistant' | 'mcp_assistant' | 'claude_assistant' | null
   booking_source?: BookingSource | null
   id: string
   created_by_user_id?: string | null
@@ -474,7 +474,7 @@ export default {
         notify: (value, event) => {
           if (principal?.review) return
           const job = value as JobPayload
-          ctx.waitUntil(sendJobPush(env, { job, title: event === 'created' ? 'ChatGPT booking' : 'ChatGPT booking canceled', body: `${job.customer} - ${job.appliance}${job.job_text ? ' (phone not verified)' : ''}`, event }).catch(() => console.error('MCP push delivery failed')))
+          ctx.waitUntil(sendJobPush(env, { job, title: `${job.booking_source_detail === 'claude_assistant' ? 'Claude' : 'ChatGPT'} booking${event === 'created' ? '' : ' canceled'}`, body: `${job.customer} - ${job.appliance}${job.job_text ? ' (phone not verified)' : ''}`, event }).catch(() => console.error('MCP push delivery failed')))
           if (event === 'created') ctx.waitUntil(sendPublicBookingEmail(env, job, []).catch(() => console.error('MCP booking email failed')))
           ctx.waitUntil(processBookingNotifications(env).catch(() => console.error('MCP customer notification failed')))
           // The guest page saves the order itself, so the Workiz link starts here and not from the address of the request.
@@ -5421,7 +5421,7 @@ async function sendPublicBookingEmail(env: Env, job: JobPayload, photos: PublicB
       to,
       subject: `New booking: ${job.customer} - ${job.appliance}`,
       html: [
-        `<p><strong>New booking from ${job.booking_source_detail === 'mcp_assistant' ? 'ChatGPT' : 'Alex Appliance Repair website'}</strong></p>${job.booking_source_detail === 'mcp_assistant' && job.job_text ? `<p>${escapeHtml(job.job_text)}</p>` : ''}`,
+        `<p><strong>New booking from ${job.booking_source_detail === 'claude_assistant' ? 'Claude' : job.booking_source_detail === 'mcp_assistant' ? 'ChatGPT' : 'Alex Appliance Repair website'}</strong></p>${['mcp_assistant', 'claude_assistant'].includes(job.booking_source_detail || '') && job.job_text ? `<p>${escapeHtml(job.job_text)}</p>` : ''}`,
         `<p><strong>Customer:</strong> ${escapeHtml(job.customer)}<br>`,
         `<strong>Phone:</strong> ${escapeHtml(job.phone)}<br>`,
         `<strong>Email:</strong> ${escapeHtml(job.email || '')}<br>`,

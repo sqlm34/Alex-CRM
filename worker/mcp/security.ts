@@ -20,7 +20,7 @@ export type McpEnv = {
   MCP_REVIEW_DATABASE_URL?: string
   MCP_DIRECTORY_CHALLENGE?: string
 }
-export type Principal = { id: string; phone: string; scopes: string[]; review?: true; guest?: true; phoneVerified?: true }
+export type Principal = { id: string; phone: string; scopes: string[]; review?: true; guest?: true; phoneVerified?: true; channel?: 'claude' }
 export class McpError extends Error {
   constructor(public code: string, public status = 400) { super(code) }
 }

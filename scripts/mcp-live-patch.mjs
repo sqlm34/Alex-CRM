@@ -15,7 +15,7 @@ const plain = source => stripTypeScriptTypes(source).replace(/^import [^\n]*\n/g
 export function buildPatch() {
   const guest = read('worker/mcp/security.ts').match(/^export async function guestPrincipal[\s\S]*?^}$/m)?.[0]
   if (!guest) throw Error('guestPrincipal not found')
-  const source = ['schemas', 'confirmation', 'guestConfirmation', 'messages', 'health', 'server', 'backend']
+  const source = ['schemas', 'confirmation', 'guestConfirmation', 'messages', 'claude', 'health', 'server', 'backend']
     .map(part => `// worker/mcp/${part}.ts\n${plain(read(`worker/mcp/${part}.ts`))}`).join('\n\n')
   if (/^\s*(import|export)\b/m.test(source)) throw Error('unsupported import or export in worker/mcp')
   const block = `
