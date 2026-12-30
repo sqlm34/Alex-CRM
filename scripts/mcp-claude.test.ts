@@ -50,6 +50,12 @@ test('every tool has what the Claude directory checks, and none is a dead end', 
     const info = (await tool('getBusinessInfo')).structuredContent
     assert.match(info.changesAndCancellations, /\(463\) 248-8429/)
     assert.equal((await tool('checkServiceArea', { zip: '90210' })).structuredContent.covered, false)
+    // No answer names a step that this list doesn't have.
+    for (const zip of ['46032', '90210', '46240']) {
+      const area = (await tool('checkServiceArea', { zip })).structuredContent
+      assert.deepEqual(Object.keys(area), ['covered', 'reason', 'message'], zip)
+      assert.match(area.message, zip === '46032' ? /^In the service area/ : zip === '90210' ? /does not serve this ZIP code.*\(463\) 248-8429/ : /street address|service area/)
+    }
     assert.deepEqual((await tool('getAvailableSlots', visit())).structuredContent.windows, ['9:00 AM - 11:00 AM'])
     await client.close()
   } finally { await f.db.close() }
@@ -107,7 +113,10 @@ test('no sign-in is ever asked for, refusals explain themselves, and ChatGPT kee
     const { tool } = await connect(f)
     const outside = await tool('getAvailableSlots', { ...visit(), zip: '90210' })
     assert.equal(outside.isError, true)
-    assert.match(outside.structuredContent.message, /cannot be booked online.*\(463\) 248-8429/)
+    assert.equal(outside.structuredContent.error, 'outside_service_area')
+    assert.match(outside.structuredContent.message, /does not serve this ZIP code.*\(463\) 248-8429/)
+    const chatgptOutside = (await (await send(f, '/mcp', { ...list, method: 'tools/call', params: { name: 'getAvailableSlots', arguments: { ...visit(), zip: '90210', service: { ...visit().service, diagnosis: 'unknown', requestedService: 'repair' } } } })).json() as any).result.structuredContent
+    assert.equal(chatgptOutside.error, 'address_requires_manual_review')
     assert.equal((await tool('getAvailableSlots', { ...visit(), date: '2027-02-30' })).structuredContent.error, 'invalid_date')
     const chatgpt = (await (await send(f, '/mcp', list)).json() as any).result.tools
     assert.equal(chatgpt.length, 8)

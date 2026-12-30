@@ -60,6 +60,13 @@ async function failure(backend: McpBackend, name: string, error: unknown) {
   const phone = await backend.contactPhone?.().catch(() => '') || ''
   return { ...result({ error: code, confirmed: false, message: explain(code, phone) }), isError: true }
 }
+/** The backend's next steps are named after tools that Claude's list doesn't have, so here the answer says in words what follows. */
+function claudeCoverage(value: Record<string, unknown>, phone: string) {
+  const { nextAction, covered, reason } = value
+  return { covered, reason, message: covered ? 'In the service area. Open times can be checked for this address.'
+    : nextAction === 'collectFullAddress' ? 'Only part of this ZIP code is served. The street address with city and state decides.'
+      : explain(reason === 'outside_configured_zip_codes' ? 'outside_service_area' : 'address_requires_manual_review', phone) }
+}
 /** /mcp/claude: the same booking for Claude, with the tools of claude.ts and no sign-in at all. */
 export function buildClaudeServer(env: McpEnv, backend: McpBackend) {
   const server = new McpServer({ name: 'alex-appliance-repair', title: 'Alex Appliance Repair', version: '1.0.0' }, { jsonSchemaValidator: new CfWorkerJsonSchemaValidator(), instructions: claudeInstructions })
@@ -73,10 +80,17 @@ export function buildClaudeServer(env: McpEnv, backend: McpBackend) {
         }
         await backend.audit(name, null, 'started')
         const value = await backend.execute(name, schema.parse(args), null)
-        if (name !== 'getBusinessInfo') return result(value)
+        if (name !== 'getBusinessInfo' && name !== 'checkServiceArea') return result(value)
         const phone = await backend.contactPhone?.() || ''
+        if (name === 'checkServiceArea') return result(claudeCoverage(value, phone))
         return result({ ...value, website: 'https://alex-repair.com', changesAndCancellations: `By phone${phone ? ` at ${phone}` : ''}.` })
-      } catch (error) { return failure(backend, name, error) }
+      } catch (error) {
+        // A ZIP code outside the area is a plain no, not an address that needs a look.
+        const zip = (args as { zip?: string }).zip
+        const outside = error instanceof McpError && error.code === 'address_requires_manual_review' && zip
+          && (await backend.execute('checkServiceArea', { zip, address: '' }, null).catch(() => null))?.reason === 'outside_configured_zip_codes'
+        return failure(backend, name, outside ? new McpError('outside_service_area', 409) : error)
+      }
     })
   return server
 }

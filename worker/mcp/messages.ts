@@ -12,6 +12,7 @@ export function explain(code: string, phone: string) {
     clarify_sealed_system_diagnosis: 'The problem mentions the sealed cooling system. Ask whether a technician suspects or confirmed it, and set diagnosis to match.',
     diagnostic_not_authorized: 'Refrigerant, compressor and sealed-system problems are not taken.',
     address_requires_manual_review: `This address cannot be booked online. ${call}`,
+    outside_service_area: `Alex Appliance Repair does not serve this ZIP code. For a question about the area: ${call}`,
     slot_unavailable: 'This arrival window is no longer available. Call getAvailableSlots again and offer another one.',
     manual_review_required: `This booking needs a call. ${call}`,
     human_verification_required: 'The confirmation expired. Call createBooking again for a new link.',
