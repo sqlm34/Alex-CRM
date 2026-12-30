@@ -30,9 +30,11 @@ the live site files after the patch. Both run on GitHub for this branch, the fir
 
 ## Release, only after the owner's yes
 The live Worker and the live site have code that is in no branch, so copies of the live files are patched, never a plain build.
+Other CRM changes are released the same day (hide test orders, schedule scroll), so take whatever `index.html` on `main` loads and whatever Worker is active at that moment;
+the site patch was also tried on `assets/index-hide-tests-20261230.js`.
 Order: server first (an older site ignores it), then the site.
-1. Server, base Worker bc62508d: `node scripts/approval-live-patch.mjs <live-worker.js> <output.js>` (or `--print` for the pieces), then promote.
-   It stops if the live code is not what it expects. Undo: promote bc62508d. The table can stay.
-2. Site, base `main` 3074964: `node scripts/approval-web-patch.mjs` on `assets/index-claude-20261230.js` and `assets/index-DJ1g6V8G.css` under new file names, `index.html`
+1. Server, base the active Worker (Dec 30 morning: bc62508d): `node scripts/approval-live-patch.mjs <live-worker.js> <output.js>` (or `--print` for the pieces), then promote.
+   It stops if the live code is not what it expects. Undo: promote the version that was active before. The table can stay.
+2. Site, base the current `main` (Dec 30 morning: 3074964): `node scripts/approval-web-patch.mjs` on its script and style files (Dec 30 morning: `assets/index-claude-20261230.js`, `assets/index-DJ1g6V8G.css`) under new file names, `index.html`
    points to them, and copy `public/sign`. Undo: revert the commit. `/booking` has its own files and is not touched.
 3. Check: orders count and hash unchanged, an old order opens, `/sign/` answers "Link not found" without a secret, one signature on a test order with the owner's yes.
