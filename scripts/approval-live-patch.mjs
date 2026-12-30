@@ -41,7 +41,7 @@ const hook = `      if (url2.pathname.startsWith("/api/public/approval/")) {
 `
 export const edits = [
   [route, hook + route],
-  ["where ($2::text = 'created' and users.role = 'owner')", "where ($2::text in ('created', 'signed') and users.role = 'owner')"],
+  ["where ($2::text = 'created' and users.role = 'owner')", "where ($2::text = 'created' and users.role = 'owner') or ($2::text = 'signed' and users.role = 'owner')"],
 ]
 const helpers = ['function getSql(env) {', 'async function requireAuth(request, sql) {', 'async function requireJobAccess(sql, user, jobId) {', 'function json2(body2, request, env, status = 200) {',
   'async function invoiceOrderNumber(sql, user, job) {', 'function normalizeFinanceItems(value) {', 'function invoiceTotal(job) {', 'function dollarsToCents(value) {', 'function formatMoney(value) {', 'async function sendJobPush(env, {']

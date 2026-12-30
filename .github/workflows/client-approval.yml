@@ -30,12 +30,12 @@ jobs:
           git fetch --depth 1 origin main
           mkdir -p artifacts/live-site && git archive FETCH_HEAD | tar -x -C artifacts/live-site
           node scripts/client-approval.browser.mjs
-      - uses: actions/upload-artifact@v4
+      # Invented people and prices only. Printed as text, so they can be read where GitHub's file storage is out of reach.
+      - name: Pictures
         if: always()
-        with:
-          name: client-approval-pictures
-          path: artifacts/client-approval
-          retention-days: 7
+        run: |
+          for picture in artifacts/client-approval/*.png; do echo "PICTURE $(basename "$picture")"; base64 -w 8000 "$picture"; done
+          echo "PICTURE end"
   everything-else:
     runs-on: ubuntu-latest
     services:

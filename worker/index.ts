@@ -6009,7 +6009,7 @@ async function sendJobPush(
     `select distinct push_tokens.token
      from push_tokens
      join users on users.id = push_tokens.user_id
-     where ($2::text in ('created', 'signed') and users.role = 'owner')
+     where ($2::text = 'created' and users.role = 'owner') or ($2::text = 'signed' and users.role = 'owner')
         or (users.role = 'technician' and push_tokens.user_id = $1::text)`,
     [job.created_by_user_id || '', event],
   )) as Array<{ token: string }>
