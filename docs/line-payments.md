@@ -22,7 +22,7 @@ A payment for several lines can only be voided whole. When only the parts money 
 Voids from before Dec 4, 2026 have no reason of that kind, so they are never called a refund here.
 
 ## Code
-`shared/linePayments.ts` (the rules), `src/LinePayments.tsx`, `src/LinePayments.css`, `worker/paymentLines.ts` (`GET` and `POST /api/jobs/:id/payment-lines`).
+`shared/linePayments.ts` (the rules), `src/useLinePayments.ts`, `src/LinePayments.tsx`, `src/LinePayments.css`, `worker/paymentLines.ts` (`GET` and `POST /api/jobs/:id/payment-lines`).
 Table `job_payment_lines`, one row per payment with chosen lines, created by the server at the first use. `jobs`, `offline_payments` and Stripe attempts are never written, so statistics, Nestwise, invoices and the Workiz link are not affected.
 The payment is saved first, the way it always was, and its lines after that. If the second step fails, the payment stands and the order says so.
 

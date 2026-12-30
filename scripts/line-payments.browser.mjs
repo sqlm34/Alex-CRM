@@ -66,12 +66,9 @@ async function open(width, height, app = false) {
   page.setDefaultTimeout(10_000)
   if (!app) page.on('pageerror', error => problems.push(error.message))
   if (app) await page.addInitScript(() => {
-    const none = async () => ({ remove() {} })
-    const quiet = methods => ({ ...Object.fromEntries(['addListener', 'checkPermissions', 'requestPermissions', 'register', 'createChannel'].map(method => [method, none])), ...methods })
-    window.CapacitorCustomPlatform = { name: 'android', plugins: { App: quiet({}), PushNotifications: quiet({}), StripeTerminal: {
-      enableBluetooth: async () => ({ enabled: true }), getCapabilities: async () => ({ stripePaymentProtocolVersion: 2, supportsExternalClientSecret: true }),
-      collectPayment: async () => ({ paymentIntentId: 'pi_invented', status: 'succeeded' }),
-    } } }
+    const reader = { enableBluetooth: { enabled: true }, getCapabilities: { stripePaymentProtocolVersion: 2, supportsExternalClientSecret: true }, collectPayment: { paymentIntentId: 'pi_invented', status: 'succeeded' } }
+    window.CapacitorCustomPlatform = { name: 'android', plugins: {} }
+    window.Capacitor = { PluginHeaders: [{ name: 'StripeTerminal', methods: Object.keys(reader).map(name => ({ name, rtype: 'promise' })) }], nativePromise: async (plugin, method) => reader[method] }
   })
   await page.addInitScript(auth => localStorage.setItem('alex-crm-auth', auth), JSON.stringify({ token: lab.token, user: (await lab.api('GET', 'auth/me', undefined, lab.token)).data }))
   await page.goto(`${origin}/`)
@@ -79,15 +76,19 @@ async function open(width, height, app = false) {
   return page
 }
 let tapped = 0
-const shot = async (page, title) => { await page.waitForTimeout(400); await page.screenshot({ path: join(out, `${title}.png`) }) }
+const shot = async (page, title) => { await page.locator('.toast-banner').waitFor({ state: 'detached' }); await page.waitForTimeout(400); await page.screenshot({ path: join(out, `${title}.png`) }) }
 const fits = async page => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page scrolls sideways')
 const until = async (check, what) => { let last; for (let i = 0; i < 60; i++) { last = await check(); if (last === true) return; await new Promise(done => setTimeout(done, 100)) } assert.fail(`${what}: ${JSON.stringify(last)}`) }
 const tags = page => page.locator('.fi-row').evaluateAll(rows => rows.map(one => [...one.querySelectorAll('.ui-tag')].map(tag => tag.textContent).join(' + ')))
 const shows = (page, want) => until(async () => { const now = await tags(page); return JSON.stringify(now) === JSON.stringify(want) || now }, `the lines should say ${JSON.stringify(want)}`)
 const find = async (page, customer) => {
   if (await page.locator('.job-head').getByRole('button', { name: 'Back' }).isVisible().catch(() => false)) await page.locator('.job-head').getByRole('button', { name: 'Back' }).click()
-  await page.locator('.schedule-card', { hasText: customer }).first().click()
-  await page.locator('.job-summary', { hasText: customer }).waitFor()
+  const summary = page.locator('.job-summary', { hasText: customer })
+  for (let i = 0; i < 4 && !await summary.isVisible(); i++) {
+    await page.locator('.schedule-card', { hasText: customer }).first().click()
+    await summary.waitFor({ timeout: 2500 }).catch(() => {})
+  }
+  await summary.waitFor()
   await page.getByRole('tab', { name: 'Money' }).click()
   await page.locator('.fi-row').first().waitFor()
 }

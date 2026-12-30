@@ -1,4 +1,4 @@
-// Puts Paid, Part paid and Refund on the lines of Work and parts (src/LinePayments.tsx and its places in src/App.tsx) into the exact live site files,
+// Puts Paid, Part paid and Refund on the lines of Work and parts (src/LinePayments.tsx, src/useLinePayments.ts and their places in src/App.tsx) into the exact live site files,
 // without a build. Made for the site with the client signature of Dec 30, 2026 (index-client-signature-20261230.js); fits before or after the part marks.
 // node scripts/line-payments-web-patch.mjs <live-index.js> <live-index.css> <output.js> <output.css>
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -21,7 +21,7 @@ const call = name => {
 }
 const plain = (text, name) => ts.transpileModule(text, { fileName: name, compilerOptions: { target: 'ES2022', module: 'ESNext', jsx: 'react-jsx', removeComments: true } }).outputText
   .replace(/^import .*\n/gm, '').replace(/^export (?=async |function |const )/gm, '')
-const code = [[read('shared/linePayments.ts'), 'shared.ts'], [['fetchPaymentLines', 'savePaymentLines'].map(call).join('\n'), 'api.ts'], [read('src/LinePayments.tsx'), 'LinePayments.tsx']].map(([text, name]) => plain(text, name)).join('')
+const code = [[read('shared/linePayments.ts'), 'shared.ts'], [['fetchPaymentLines', 'savePaymentLines'].map(call).join('\n'), 'api.ts'], [read('src/useLinePayments.ts'), 'useLinePayments.ts'], [read('src/LinePayments.tsx'), 'LinePayments.tsx']].map(([text, name]) => plain(text, name)).join('')
 if (/^\s*(import|export)\b/m.test(code)) throw Error('unsupported import or export')
 // React, the sheet, the server address and the sign-in header are the ones already in the live bundle.
 const own = `var $paid=(()=>{const {useCallback,useEffect,useId,useMemo,useRef,useState}=_,{jsx:_jsx,jsxs:_jsxs,Fragment:_Fragment}=W,Sheet=vt,apiUrl=q,authHeaders=_a,parseApiError=xa;

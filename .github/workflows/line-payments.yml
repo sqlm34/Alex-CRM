@@ -17,7 +17,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc -b
-      - run: npx eslint src/LinePayments.tsx src/FinanceItemsPanel.tsx worker/paymentLines.ts shared/linePayments.ts
+      - run: npx eslint src/LinePayments.tsx src/useLinePayments.ts worker/paymentLines.ts shared/linePayments.ts
       - run: node --test scripts/line-payments.test.mjs
       - name: Server bundles after the live patches, with the client signature, and with the part marks in either order
         if: ${{ !cancelled() }}

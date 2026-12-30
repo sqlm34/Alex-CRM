@@ -90,7 +90,8 @@ import { jobSourceLabel, currentBookingSource, normalizeBookingSource, type Book
 import { bookingReferrerWithoutGoogleToken, prepareGoogleActionsAttribution } from './googleActionsAttribution'
 import { capturePublicGoogleActionsAttribution } from './api'
 import { FinanceItemsPanel } from './FinanceItemsPanel'
-import { LineTags, PaymentAmountFields, paymentEnd, PaymentFor, useLinePayments } from './LinePayments'
+import { LineTags, PaymentAmountFields, PaymentFor } from './LinePayments'
+import { paymentEnd, useLinePayments } from './useLinePayments'
 import { compatibleImageBlob, compatibleImageFile } from './heicImages'
 import { StripeCapabilitiesDiagnostic } from './StripeCapabilitiesDiagnostic'
 import {
