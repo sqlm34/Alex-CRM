@@ -1,8 +1,10 @@
 // Adds the client signature (worker/clientApproval.ts and its two routes) to the exact live Worker bundle, which has code that is in no branch.
-// Usage from repo root: node scripts/approval-live-patch.mjs <live-worker.js> <output.js>, or --print for the pieces to paste. Needs only Node 22.13 or newer.
+// Usage from repo root: node scripts/approval-live-patch.mjs <live-worker.js> <output.js>, or --print for the pieces to paste. Needs Node 22.13 or newer and the project's esbuild.
+// Every piece is one line: the Cloudflare editor indents typed lines by itself, so many lines would not stay as they are here.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { transformSync } from 'esbuild'
 
 const name = 'ClientApproval20261230'
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
@@ -17,28 +19,15 @@ const piece = start => {
 const own = [read('shared/clientApproval.ts'), read('worker/clientApproval.ts'), piece('function approvalDeps('), piece('async function sendApprovalPush(')].map(plain).join('\n')
 if (/^\s*(import|export)\b/m.test(own)) throw Error('unsupported import or export')
 
-export const block = `\n// The client's signature under the diagnosis, the repair and its price (branch claude/client-approval-signature). Own table job_approvals, never writes to jobs.
-var ${name} = (() => {
-${own.trim()}
-return { publicApprovalRoute, staffApprovalRoute, approvalDeps, sendApprovalPush };
-})();
-`
+// The only line breaks left after this are inside SQL texts, where a space means the same.
+const oneLine = code => transformSync(code, { minifyWhitespace: true, charset: 'utf8', legalComments: 'none', target: 'es2022' }).code.trim().replace(/\s*\n\s*/g, ' ')
+const packed = oneLine(`var ${name} = (() => {\n${own.trim()}\nreturn { publicApprovalRoute, staffApprovalRoute, approvalDeps, sendApprovalPush };\n})();`)
+if (/[^\x20-\x7e]/.test(packed)) throw Error('unexpected character in the packed block')
+
+/** Goes into the empty line before the Workiz link. The source is in the branch claude/client-approval-signature. */
+export const block = packed
 const route = '      if (url2.pathname.startsWith("/api/nestwise/")) {\n'
-const hook = `      if (url2.pathname.startsWith("/api/public/approval/")) {
-        const sql = getSql(env);
-        const result = await ${name}.publicApprovalRoute(${name}.approvalDeps(sql), request, url2.pathname);
-        if (result.signed) ctx.waitUntil(${name}.sendApprovalPush(env, result.signed).catch(() => console.error("Signature notice failed")));
-        return json2(result.value, request, env, result.status);
-      }
-      const approvalMatch = url2.pathname.match(/^\\/api\\/jobs\\/([^/]+)\\/approval(\\/decline)?$/);
-      if (approvalMatch) {
-        const sql = getSql(env);
-        const user = await requireAuth(request, sql);
-        const job = await requireJobAccess(sql, user, decodeURIComponent(approvalMatch[1]));
-        const result = await ${name}.staffApprovalRoute(${name}.approvalDeps(sql), request, job, user.id, () => invoiceOrderNumber(sql, user, job), Boolean(approvalMatch[2]));
-        return json2(result.value, request, env, result.status);
-      }
-`
+const hook = `      if (url2.pathname.startsWith("/api/public/approval/")) { const sql = getSql(env); const result = await ${name}.publicApprovalRoute(${name}.approvalDeps(sql), request, url2.pathname); if (result.signed) ctx.waitUntil(${name}.sendApprovalPush(env, result.signed).catch(() => console.error("Signature notice failed"))); return json2(result.value, request, env, result.status); } const approvalMatch = url2.pathname.match(/^\\/api\\/jobs\\/([^/]+)\\/approval(\\/decline)?$/); if (approvalMatch) { const sql = getSql(env); const user = await requireAuth(request, sql); const job = await requireJobAccess(sql, user, decodeURIComponent(approvalMatch[1])); const result = await ${name}.staffApprovalRoute(${name}.approvalDeps(sql), request, job, user.id, () => invoiceOrderNumber(sql, user, job), Boolean(approvalMatch[2])); return json2(result.value, request, env, result.status); }`
 export const edits = [
   [route, hook + route],
   ["where ($2::text = 'created' and users.role = 'owner')", "where ($2::text = 'created' and users.role = 'owner') or ($2::text = 'signed' and users.role = 'owner')"],
