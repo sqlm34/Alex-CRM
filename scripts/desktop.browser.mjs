@@ -155,6 +155,7 @@ try {
   assert.notEqual(await number(), kept); assert.equal(await list.locator('.history-card.selected').count(), 1)
   await list.getByRole('button', { name: 'All', exact: true }).click(); await list.getByRole('button', { name: /^Upcoming/ }).click(); await list.locator('.schedule-card').nth(1).locator('.schedule-card-open').click()
   // Unsaved text is not lost by a click in the list
+  await settle(page)
   await page.evaluate(() => { window.asked = []; window.yes = false; window.confirm = question => { window.asked.push(question); return window.yes } })
   const asked = () => page.evaluate(() => window.asked.splice(0))
   await page.getByLabel('Job text', { exact: true }).fill('Pump is worn')
