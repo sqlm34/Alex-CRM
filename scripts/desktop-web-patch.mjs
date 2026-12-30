@@ -56,7 +56,7 @@ const oldSide = take('(0,W.jsxs)(`aside`,{className:`job-side-list`,', '$ASIDE')
 if (!oldSide.includes('embedded:!0')) throw Error('unexpected side list')
 put('D&&v===`job`&&N?$ASIDE:null', [
   '$open?(0,W.jsx)(`aside`,{className:`job-side-list`,"aria-label":$open===`schedule`?`Upcoming visits`:$open===`dashboard`?`Order history`:`Clients`,',
-  'children:$open===`clients`?$people():(0,W.jsxs)(W.Fragment,{children:[$bar($open),$open===`schedule`?$visits():$history()]})}):null',
+  'children:$open===`clients`?$people():(0,W.jsxs)(W.Fragment,{children:[$bar($open),$open===`schedule`?$visits():$history()]})},$open):null',
 ].join(''))
 put('className:`workspace page-${v}${v===`job`?` job-workspace${D&&N?` with-side-list`:``}`:``}`', 'className:`workspace page-${v}${v===`job`?` job-workspace`:``}${$open?` with-side-list beside-${$open}`:``}`')
 const inList = '$open&&(v===`schedule`||v===`dashboard`||v===`clients`)?null:'

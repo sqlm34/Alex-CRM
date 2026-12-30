@@ -2366,7 +2366,7 @@ function App() {
         onNewJob={openNewJob}
         onMore={() => setMenuOpen(open => !open)}
       />}
-      {openList ? <aside className="job-side-list" aria-label={openList === 'schedule' ? 'Upcoming visits' : openList === 'dashboard' ? 'Order history' : 'Clients'}>
+      {openList ? <aside key={openList} className="job-side-list" aria-label={openList === 'schedule' ? 'Upcoming visits' : openList === 'dashboard' ? 'Order history' : 'Clients'}>
         {openList === 'clients' ? clientsList() : <>{scheduleTopbar(openList)}{openList === 'schedule' ? scheduleList() : historyList()}</>}
       </aside> : null}
       <section className={`workspace page-${page}${page === 'job' ? ' job-workspace' : ''}${openList ? ` with-side-list beside-${openList}` : ''}`}>

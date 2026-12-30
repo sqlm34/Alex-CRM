@@ -37,8 +37,8 @@
   .job-summary > .job-quick { grid-column: 2; grid-row: 1 / span 4; align-self: start; margin: 2px 0 14px; }
   .job-summary > p:last-of-type { margin-bottom: 14px; }
 }
-@container page (min-width: 820px) {
-  .job-detail > .job-form, .job-detail > .job-money { columns: 3 380px; column-gap: 40px; padding-top: 6px; }
+@container page (min-width: 780px) {
+  .job-detail > .job-form, .job-detail > .job-money { columns: 3 340px; column-gap: 40px; padding-top: 6px; }
   .job-detail > .job-form > section, .job-detail > .job-money > section { break-inside: avoid; margin-top: 0; padding-top: 16px; }
   .job-detail > .job-money > .money-due { padding-top: 16px; }
   .job-detail > .job-money > :is(.money-due, .ui-meter, .ui-row) { break-inside: avoid; break-after: avoid; }
@@ -50,6 +50,7 @@
   .client-edit-page > h2:has(+ .client-edit-panel), .owner-page > h2:has(+ .price-book-settings) { break-before: column; }
   .client-edit-page > .job-quick { max-width: 560px; }
   .client-edit-page > h2, .owner-page > h2 { margin-top: 0; }
+  .owner-page > .price-book-settings + h2 { margin-top: 16px; }
 }
 
 /* New job: who and what on the left, when on the right. */
@@ -84,7 +85,7 @@
 
   /* Calls: the list and the open call side by side. */
   .crm-ui .workspace.page-receptionist { transform: none; }
-  .receptionist-page.with-detail { position: fixed; top: 0; bottom: 0; left: var(--side); width: var(--list); overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px 28px; border-right: 1px solid var(--line2); scrollbar-width: thin; }
+  .receptionist-page.with-detail { position: fixed; top: 0; bottom: 0; left: var(--side); width: var(--list); overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px 28px; background: var(--ground); border-right: 1px solid var(--line2); scrollbar-width: thin; }
   .receptionist-page.with-detail .receptionist-controls { top: -16px; }
   .with-detail .receptionist-detail-screen { position: fixed; inset: 0 0 0 calc(var(--side) + var(--list)); width: auto; margin: 0; }
   .with-detail .receptionist-detail-screen > header { padding: 14px 28px 4px; }
