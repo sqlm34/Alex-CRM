@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  schedule:
+  live-files:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,7 +14,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx tsc -b
       - run: npx playwright install --with-deps chromium
       - name: Live site files with the patch
         run: |
@@ -26,11 +25,6 @@ jobs:
           node scripts/schedule-day-web-patch.mjs "$RUNNER_TEMP/old/$current" "$RUNNER_TEMP/new/$current"
       - name: The schedule in a browser, patched live files
         run: SITE="$RUNNER_TEMP/new" node scripts/schedule-day.browser.mjs
-      - name: The same on a build of this branch
-        if: always()
-        run: |
-          npx vite build --outDir "$RUNNER_TEMP/build"
-          SITE="$RUNNER_TEMP/build" node scripts/schedule-day.browser.mjs
       - name: The site before the change
         if: always()
         run: SITE="$RUNNER_TEMP/old" EXPECT_OLD=1 node scripts/schedule-day.browser.mjs
@@ -40,3 +34,19 @@ jobs:
         run: |
           for picture in artifacts/schedule-day/390-*.png artifacts/schedule-day/1280-*.png; do echo "PICTURE $(basename "$picture")"; base64 -w 8000 "$picture"; done
           echo "PICTURE end"
+  branch-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -b
+      - run: npx playwright install --with-deps chromium
+      - name: The same on a build of this branch
+        if: always()
+        run: |
+          npx vite build --outDir "$RUNNER_TEMP/build"
+          SITE="$RUNNER_TEMP/build" node scripts/schedule-day.browser.mjs
