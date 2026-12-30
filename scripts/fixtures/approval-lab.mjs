@@ -68,6 +68,7 @@ export async function createLab() {
   const token = registered.data.token
   // Payments as the CRM saves them, for the browser walk.
   for (const name of ['2026-09-05_add_price_book_items', '2026-09-06_add_offline_payments', '2026-09-07_add_stripe_payment_attempts']) await db.exec(readFileSync(new URL(`migrations/${name}.sql`, root), 'utf8'))
+  await db.exec('alter table offline_payments add column if not exists void_disposition text')
   const item = ([label, cents, quantity = 1], index) => ({ id: `item-${index}`, label, description: 'inside note', quantity, unitPriceCents: cents, discountCents: 0, taxable: false, taxRateBps: 0, lineTotalCents: cents * quantity, amount: cents * quantity / 100 })
   const price = async (id, lines) => {
     const items = lines.map(item)

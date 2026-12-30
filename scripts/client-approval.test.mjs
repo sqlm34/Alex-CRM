@@ -202,3 +202,20 @@ test('a declined quote stays saved, its link closes, and an order with money in 
   assert.equal((await lab.api('POST', 'jobs/P-4/approval/decline')).status, 401)
   assert.equal((await lab.api('GET', 'jobs/P-4/approval/decline', undefined, lab.token)).status, 405)
 })
+
+test('the parts money given back and voided: the signature stands, the amounts return, and the order can go down to the visit', async () => {
+  await lab.addJob('P-6')
+  const { secret } = await prepare('P-6', diagnosis, ['item-0'])
+  await sign(secret, (await view(secret)).version)
+  const paid = await lab.api('POST', 'jobs/P-6/payments/offline', { amountCents: 16500, method: 'zelle', paymentDate: '2026-12-30', idempotencyKey: crypto.randomUUID() }, lab.token)
+  assert.equal(paid.status, 201, JSON.stringify(paid.data))
+  assert.equal((await view(secret)).paidNowCents, 16500)
+  assert.equal((await decline('P-6')).status, 409)
+  const voided = await lab.api('POST', `jobs/P-6/payments/${paid.data.payments[0].id}/void`, { reason: 'Client changed their mind', disposition: 'returned' }, lab.token)
+  assert.equal(voided.status, 200, JSON.stringify(voided.data))
+  const kept = await staff('P-6')
+  assert.deepEqual([kept.current, plan(kept.signed[0].signed), (await view(secret)).paidNowCents], [true, [0, 16500, 17500], 0])
+  const after = (await decline('P-6')).data
+  assert.deepEqual([after.signed.length, after.declined.length], [1, 1], 'the signed page stays beside the declined quote')
+  assert.equal((await view(secret)).status, 'signed')
+})

@@ -79,7 +79,7 @@ export function approvalSteps<T extends Step>(approval: Approval, status: string
   const last = steps[steps.length - 1]
   if (!last || !['in_progress', 'complete'].includes(status) || approval.left <= 0) return steps
   if (approval.dueNow > 0) return [...steps.slice(0, -1), { ...last, label: `Take payment ${approvalMoney(approval.dueNow)}` }]
-  return approval.needsDay && status === 'in_progress' ? [last, { label: 'Repair day', icon: <CalendarDays size={20} />, run: approval.actions.chooseDay, waits: true }] : steps
+  return approval.needsDay && status === 'in_progress' ? [{ ...last, label: 'Take payment' }, { label: 'Repair day', icon: <CalendarDays size={20} />, run: approval.actions.chooseDay, waits: true }] : steps
 }
 
 function Lines({ items, totalCents, plan }: { items: ApprovalItem[]; totalCents: number; plan?: PaymentPlan }) {
@@ -126,7 +126,7 @@ function Declined({ entry, approval }: { entry: DeclinedQuote; approval: Approva
 }
 
 export function ClientApprovalSection({ approval }: { approval: Approval }) {
-  const { value, error, setOpen, load, onlyVisit, canSign, signed, dueNow, partsPaid, needsDay, left, work, actions } = approval
+  const { value, error, setOpen, load, onlyVisit, canSign, signed, dueNow, partsPaid, needsDay, left, work, actions, client } = approval
   if (!value) return error ? <section><h2>Client signature<button type="button" className="ui-link" onClick={() => void load()}>Retry</button></h2><p role="alert">{error}</p></section> : null
   const waiting = canSign && value.open?.status === 'waiting' ? value.open : null
   return <section className="client-approval">
@@ -135,14 +135,16 @@ export function ClientApprovalSection({ approval }: { approval: Approval }) {
     {waiting ? <button type="button" className="ui-line" onClick={() => setOpen('sign')}><PenLine size={22} /><span>Waiting for the client to sign<small>Text prepared {when(waiting.preparedAt)}. Tap to send again or edit.</small></span></button>
       : value.current ? null
         : <button type="button" className="ui-btn" disabled={!canSign} onClick={() => setOpen('sign')}><PenLine size={20} />{value.signed.length ? 'Get a new signature' : 'Get the signature by text'}</button>}
-    {canSign && !value.current && work.paidCents === 0 ? <button type="button" className="ui-btn" onClick={() => setOpen('decline')}><X size={20} />Client declined the repair</button> : null}
+    {canSign && work.paidCents === 0 && !value.current ? <button type="button" className="ui-btn" onClick={() => setOpen('decline')}><X size={20} />Client declined the repair</button> : null}
     {waiting || value.current ? null : <p className="ui-hint">{canSign ? 'The client reads the diagnosis, the price and when to pay, and signs on their phone.' : onlyVisit ? 'For a repair, add the work and the part above first.' : 'Add the repair and its price above first.'}</p>}
     {signed && (signed.todayCents > 0 || left > 0) ? <div className="approval-work" role="status">
       {signed.todayCents > 0 ? <span className="approval-line"><span>Today, before the repair</span>{dueNow > 0 ? approvalMoney(dueNow) : 'Paid'}</span> : null}
       {left - dueNow > 0 ? <span className="approval-line"><span>When the repair is finished</span>{approvalMoney(left - dueNow)}</span> : null}
       {partsPaid && needsDay ? <><p>The money for today is in. Order the part and choose the day of the repair.</p>
-        <button type="button" className="ui-btn" onClick={actions.chooseDay}><CalendarDays size={20} />Repair day</button></> : null}
+        {client.status === 'in_progress' ? null : <button type="button" className="ui-btn" onClick={actions.chooseDay}><CalendarDays size={20} />Repair day</button>}</> : null}
     </div> : null}
+    {/* Also after signing: the parts money was given back and voided, and the client pays only for the visit. */}
+    {value.current && canSign && work.paidCents === 0 ? <button type="button" className="ui-btn" onClick={() => setOpen('decline')}><X size={20} />Client declined the repair</button> : null}
     {value.signed.map((entry, index) => <Signed key={entry.id} entry={entry} earlier={index > 0 || !value.current} />)}
     {value.declined.map(entry => <Declined key={entry.id} entry={entry} approval={approval} />)}
   </section>

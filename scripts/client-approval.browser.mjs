@@ -8,7 +8,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { extname, join, normalize, resolve } from 'node:path'
 import { chromium } from '@playwright/test'
-import { createLab } from './fixtures/approval-lab.mjs'
+import { createLab, signature } from './fixtures/approval-lab.mjs'
 
 const live = resolve(process.env.LIVE_SITE || 'artifacts/live-site'), out = resolve('artifacts/client-approval'), site = mkdtempSync(join(tmpdir(), 'approval-site-'))
 mkdirSync(out, { recursive: true })
@@ -33,6 +33,7 @@ const lab = await createLab()
 await lab.addJob('W-1', [['Drain pump', 16500], ['Labor', 17500]])
 await lab.addJob('W-2', [['Heating element', 9500], ['Labor', 16000]], { customer: 'Caleb Ostrander' })
 await lab.addJob('W-3', [['Door hinge kit', 12000], ['Labor', 18000]], { customer: 'Imogen Tarrant' })
+await lab.addJob('W-4', [['Water valve', 8000], ['Labor', 15000]], { customer: 'Desmond Achterberg' })
 const order = async id => (await lab.db.query('select status, service_date::text as day, invoice::text as total, finance_items as items, payments from jobs where id = $1', [id])).rows[0]
 const browser = await chromium.launch()
 const problems = []
@@ -151,7 +152,8 @@ try {
   await shot(staff, '7a-parts-money')
   await pay.getByRole('button', { name: 'Save payment' }).click()
   await staff.getByText('Order the part and choose the day of the repair.').waitFor()
-  await staff.getByRole('button', { name: 'Take payment $175.00' }).waitFor()
+  await staff.getByRole('button', { name: 'Repair day' }).waitFor()
+  await staff.getByRole('button', { name: 'Take payment', exact: true }).waitFor()
   await staff.locator('.client-approval').evaluate(node => node.scrollIntoView({ block: 'start' }))
   await staff.evaluate(() => scrollBy(0, -90))
   await shot(staff, '7b-parts-paid')
@@ -225,6 +227,38 @@ try {
   await staff.waitForTimeout(500)
   assert.deepEqual((await order('W-3')).items.map(item => [item.label, item.lineTotalCents]), [['Service call', 8900], ['Door hinge kit', 12000], ['Labor', 18000]])
   assert.equal(await staff.getByRole('button', { name: 'Client declined the repair' }).count(), 0, 'not offered when money is already in')
+
+  // The client changes their mind after paying for the part: the money goes back, the payment is voided, and the order reads right.
+  const ask4 = (await lab.api('POST', 'jobs/W-4/approval', { diagnosis: 'The water valve does not open.', first: ['item-0'] }, lab.token)).data.open.url.split('#')[1]
+  const shown4 = (await lab.api('GET', `public/approval/${ask4}`)).data.approval
+  await lab.api('POST', `public/approval/${ask4}/sign`, { version: shown4.version, name: 'Desmond Achterberg', signature })
+  const paid4 = await lab.api('POST', 'jobs/W-4/payments/offline', { amountCents: 8000, method: 'zelle', paymentDate: '2026-12-30', idempotencyKey: crypto.randomUUID() }, lab.token)
+  assert.equal(paid4.status, 201, JSON.stringify(paid4.data))
+  await staff.goto(`${origin}/`)
+  await staff.reload()
+  await find(staff, 'Desmond Achterberg')
+  await staff.getByText('Order the part and choose the day of the repair.').waitFor()
+  await staff.getByRole('button', { name: 'Void', exact: true }).click()
+  await staff.getByLabel('What happened?').selectOption('returned')
+  await staff.getByLabel('Reason').fill('Client changed their mind')
+  await staff.getByRole('button', { name: 'Void payment' }).click()
+  await staff.getByRole('button', { name: 'Take payment $80.00' }).waitFor()
+  assert.equal(await staff.getByText('The repair or its price changed after the client signed.').count(), 0, 'the signature still stands')
+  assert.equal(await staff.getByRole('button', { name: 'Repair day' }).count(), 0)
+  await staff.locator('.client-approval').evaluate(node => node.scrollIntoView({ block: 'center' }))
+  await shot(staff, '8d-voided')
+  await client.goto('about:blank')
+  await client.goto(`${origin}/sign/#${ask4}`)
+  await client.getByRole('heading', { name: 'Signed, thank you' }).waitFor()
+  assert.equal(await client.getByText('Paid so far').count(), 0)
+  await staff.getByRole('button', { name: 'Client declined the repair' }).click()
+  await no.getByRole('button', { name: 'Leave only $89.00' }).click()
+  await pay.getByRole('button', { name: 'All that is left, $89.00' }).waitFor()
+  await pay.getByRole('button', { name: 'Cancel' }).click()
+  await staff.getByRole('button', { name: 'Take payment $89.00' }).waitFor()
+  await staff.locator('.client-approval').evaluate(node => node.scrollIntoView({ block: 'center' }))
+  await shot(staff, '8e-voided-then-declined')
+  assert.equal((await order('W-4')).total, '89.00')
 
   const other = (await lab.api('POST', 'jobs/W-2/approval', { diagnosis: 'The heating element is open. The dryer turns, but there is no heat.' }, lab.token)).data.open.url.replace('https://aleksappliancerepair.com', origin)
   for (const [width, height, name] of [[320, 640, '9-client-small-phone'], [1280, 900, '10-client-computer']]) {

@@ -9,6 +9,7 @@
 .payment-modal > .approval-changed { margin: 0; }
 .client-approval > .ui-btn + .ui-btn { margin-top: 8px; }
 .client-approval > .approval-work { margin: 0 0 10px; }
+.client-approval > .ui-disclosure { margin-top: 10px; }
 .approval-work p { margin: 8px 0 10px; font-weight: 600; }
 .approval-work .ui-btn { width: 100%; }
 .approval-line.plan { color: var(--soft); }
