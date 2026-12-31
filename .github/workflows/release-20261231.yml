@@ -1,0 +1,44 @@
+name: Release checks Dec 31
+on:
+  push:
+    branches: [claude/invoice-and-paid-release]
+    paths-ignore: ["docs/**"]
+permissions:
+  contents: read
+env:
+  BROWSER_CHANNEL: chrome
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [server, invoice, lines, marks-and-signature, types]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - if: matrix.part == 'types'
+        run: npx tsc -b && npx eslint worker/invoicePdf.ts worker/paymentLines.ts src/LinePayments.tsx src/useLinePayments.ts
+      - name: Server bundle and site files exactly as they will be released
+        if: matrix.part != 'types'
+        run: |
+          git fetch --depth 1 origin feat/claude-connector && git worktree add ../base FETCH_HEAD && ln -s "$PWD/node_modules" ../base/node_modules
+          (cd ../base && npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/base")
+          git fetch --depth 1 origin e3f12f6186bd59cb80e88af2a232a7e1758d4756 && mkdir -p "$RUNNER_TEMP/site" && git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/site"
+          here="$PWD/scripts"; cd "$RUNNER_TEMP"
+          node "$here/approval-live-patch.mjs" base/index.js a.js && node "$here/part-marks-live-patch.mjs" a.js b.js
+          node "$here/line-payments-live-patch.mjs" b.js c.js && node "$here/invoice-live-patch.mjs" c.js release.js
+          node "$here/release-20261231-site.mjs" site && cat site/index.html
+          echo "APPROVAL_WORKER=$RUNNER_TEMP/release.js" >> "$GITHUB_ENV"; echo "SITE=$RUNNER_TEMP/site" >> "$GITHUB_ENV"
+      - if: matrix.part == 'server'
+        run: for test in invoice-pdf line-payments part-marks client-approval; do node --test "scripts/$test.test.mjs" || exit 1; done
+      - if: matrix.part == 'invoice'
+        run: EXPECT_DUE=1 node scripts/invoice.browser.mjs release
+      - if: matrix.part == 'lines'
+        run: node scripts/line-payments.browser.mjs release
+      - if: matrix.part == 'marks-and-signature'
+        run: node scripts/part-marks.browser.mjs release && node scripts/client-approval.browser.mjs release

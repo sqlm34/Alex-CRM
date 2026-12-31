@@ -1,0 +1,100 @@
+name: Invoice checks
+on:
+  push:
+    branches: [claude/invoice-overlap]
+    paths-ignore: ["docs/**"]
+permissions:
+  contents: read
+env:
+  BROWSER_CHANNEL: chrome
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -b
+      - run: npx eslint worker/invoicePdf.ts
+      - run: PDF_OUT="$PWD/artifacts/pdf-after" node --test scripts/invoice-pdf.test.mjs
+      - name: Server bundle like the live one, before and after the patch, and with the paid lines in either order
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch --depth 1 origin feat/claude-connector && git worktree add ../base FETCH_HEAD && ln -s "$PWD/node_modules" ../base/node_modules
+          git fetch --depth 1 origin claude/line-paid-marks && git worktree add ../others FETCH_HEAD && ln -s "$PWD/node_modules" ../others/node_modules
+          (cd ../base && npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/base")
+          others="$PWD/../others/scripts" here="$PWD/scripts"; cd "$RUNNER_TEMP"
+          node "$others/approval-live-patch.mjs" base/index.js signature.js
+          node "$others/part-marks-live-patch.mjs" signature.js live.js
+          node "$here/invoice-live-patch.mjs" live.js invoice.js
+          node "$others/line-payments-live-patch.mjs" invoice.js then-lines.js
+          node "$others/line-payments-live-patch.mjs" live.js lines.js && node "$here/invoice-live-patch.mjs" lines.js lines-first.js
+          cd "$GITHUB_WORKSPACE"
+          EXPECT_BROKEN=1 PDF_OUT="$PWD/artifacts/pdf-before" APPROVAL_WORKER="$RUNNER_TEMP/live.js" node --test --test-reporter=spec scripts/invoice-pdf.test.mjs
+          for bundle in invoice then-lines lines-first; do APPROVAL_WORKER="$RUNNER_TEMP/$bundle.js" node --test scripts/invoice-pdf.test.mjs; done
+          APPROVAL_WORKER="$RUNNER_TEMP/invoice.js" node --test scripts/part-marks.test.mjs
+          (cd ../others && for bundle in then-lines lines-first; do APPROVAL_WORKER="$RUNNER_TEMP/$bundle.js" node --test scripts/line-payments.test.mjs; done)
+      - name: Site files with the invoice style, alone and with the paid lines
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch --depth 1 origin main && mkdir -p "$RUNNER_TEMP/live" && git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/live"
+          here="$PWD/scripts" others="$PWD/../others/scripts"; cd "$RUNNER_TEMP"
+          if grep -q 'assets/invoice-' live/index.html; then exit 0; fi
+          js=$(grep -o 'assets/index-[^"]*js' live/index.html) css=$(grep -o 'assets/index-[^"]*css' live/index.html)
+          cp -r live fixed && node "$here/invoice-site.mjs" fixed
+          cp -r fixed all && if ! grep -q 'line-payments' "live/$css"; then node "$others/line-payments-web-patch.mjs" "live/$js" "live/$css" "all/$js" "all/$css" || true; fi
+          diff -rq live fixed || true
+      - name: Walk
+        if: ${{ !cancelled() }}
+        run: |
+          EXPECT_BROKEN=1 APPROVAL_WORKER="$RUNNER_TEMP/live.js" SITE="$RUNNER_TEMP/live" node scripts/invoice.browser.mjs before > before.log 2>&1 & first=$!
+          APPROVAL_WORKER="$RUNNER_TEMP/invoice.js" SITE="$RUNNER_TEMP/fixed" node scripts/invoice.browser.mjs after > after.log 2>&1 & second=$!
+          APPROVAL_WORKER="$RUNNER_TEMP/then-lines.js" SITE="$RUNNER_TEMP/all" node scripts/invoice.browser.mjs together > together.log 2>&1 & third=$!
+          status=0; wait $first || status=1; wait $second || status=1; wait $third || status=1
+          cat before.log after.log together.log; exit $status
+      # Invented people and prices only. Printed as text, so they can be read where GitHub's file storage is out of reach.
+      - name: Pictures
+        if: always()
+        run: |
+          for file in artifacts/invoice/before/*.png artifacts/invoice/after/*.png artifacts/pdf-before/*.pdf artifacts/pdf-after/*.pdf; do echo "PICTURE $(basename "$(dirname "$file")")-$(basename "$file")"; base64 -w 8000 "$file"; done
+          echo "PICTURE end"
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: The same walk on a build of the source
+        run: |
+          VITE_API_URL=https://alex-crm-api.alexeasyrepair.workers.dev VITE_NESTWISE_SYNC_UI=true npx vite build --outDir "$RUNNER_TEMP/built"
+          SITE="$RUNNER_TEMP/built" node scripts/invoice.browser.mjs source
+  everything-else:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: webhook_test
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: webhook_test
+        ports: ['55439:5432']
+        options: >-
+          --health-cmd "pg_isready -U webhook_test -d webhook_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          GOOGLE_ACTIONS_TEST_PORT: '55439'
+          STRIPE_WEBHOOK_TEST_PORT: '55439'

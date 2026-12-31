@@ -1,0 +1,6 @@
+/* The Invoice window. Inside a window of limited height a grid row takes the minimum height of its block, not the height of its text,
+   so the next block was drawn over the address. These rows always take the height of what they hold. */
+.crm-ui .invoice-preview .invoice-sheet { grid-auto-rows: max-content; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.crm-ui .invoice-sheet .invoice-address-grid > div, .crm-ui .invoice-sheet .invoice-meta-grid > * { min-width: 0; }
+.crm-ui .invoice-sheet .invoice-table td:first-child, .crm-ui .invoice-sheet .invoice-history span { overflow-wrap: anywhere; }
+.crm-ui .invoice-sheet .invoice-table td:not(:first-child) { white-space: nowrap; }

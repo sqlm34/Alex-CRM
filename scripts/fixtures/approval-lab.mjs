@@ -30,7 +30,7 @@ async function loadWorker() {
   } finally { rmSync(folder, { recursive: true, force: true }) }
 }
 
-export async function createLab() {
+export async function createLab(settings = {}) {
   const db = new PGlite(), pushes = [], blocked = []
   const bind = args => args?.map(value => value === undefined ? null : value)
   globalThis.approvalLabSql = {
@@ -49,7 +49,7 @@ export async function createLab() {
   await db.exec(readFileSync(new URL('migrations/2026-09-04_add_independent_job_text_fields.sql', root), 'utf8'))
   await db.exec('alter table jobs add column if not exists booking_source text, add column if not exists booking_source_detail text')
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } })
-  const env = { DATABASE_URL: 'postgres://lab', APPROVED_EMAILS: 'owner@example.invalid', FIREBASE_PROJECT_ID: 'lab', FIREBASE_CLIENT_EMAIL: 'lab@example.invalid', FIREBASE_PRIVATE_KEY: privateKey }
+  const env = { DATABASE_URL: 'postgres://lab', APPROVED_EMAILS: 'owner@example.invalid', FIREBASE_PROJECT_ID: 'lab', FIREBASE_CLIENT_EMAIL: 'lab@example.invalid', FIREBASE_PRIVATE_KEY: privateKey, ...settings }
   const background = []
   const ctx = { waitUntil: promise => background.push(Promise.resolve(promise)) }
   const handle = request => worker.fetch(request, env, ctx)

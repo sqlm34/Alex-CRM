@@ -83,6 +83,7 @@ import './App.css'
 import './redesign.css'
 import './desktop.css'
 import './PartMarks.css'
+import './invoice.css'
 import { PartMarkButtons, PartMarkTags } from './PartMarks'
 import { usePartMarksSync } from './partMarksStore'
 import { isItemPricingVersion, itemSalePrice } from './itemPricing'
@@ -6496,7 +6497,7 @@ function InvoicePreview({ job, orderNumber, onClose, onCreate, onSend }: { job: 
               </div>
               <div>
                 <dt>Due On</dt>
-                <dd>{formatInvoiceDate(job.date)}</dd>
+                <dd>{formatInvoiceDate(`${String(job.date).slice(0, 10)}T12:00:00`)}</dd>
               </div>
             </dl>
           </div>
