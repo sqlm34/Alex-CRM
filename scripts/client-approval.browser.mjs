@@ -16,7 +16,10 @@ for (const name of ['assets', 'booking-brand', 'favicon.png', 'favicon-32x32.png
 cpSync('public/sign', join(site, 'sign'), { recursive: true })
 const index = readFileSync(join(live, 'index.html'), 'utf8')
 const script = index.match(/src="\/(assets\/index-[^"]+\.js)"/)[1], style = index.match(/href="\/(assets\/index-[^"]+\.css)"/)[1]
-execFileSync(process.execPath, ['scripts/approval-web-patch.mjs', join(live, script), join(live, style), join(site, 'assets/new.js'), join(site, 'assets/new.css')], { stdio: 'inherit' })
+// Files that already hold the signature (live since Dec 30) are walked as they are.
+const ready = readFileSync(join(live, script), 'utf8').includes('$cap=$approval')
+if (ready) { cpSync(join(live, script), join(site, 'assets/new.js')); cpSync(join(live, style), join(site, 'assets/new.css')) }
+else execFileSync(process.execPath, ['scripts/approval-web-patch.mjs', join(live, script), join(live, style), join(site, 'assets/new.js'), join(site, 'assets/new.css')], { stdio: 'inherit' })
 writeFileSync(join(site, 'index.html'), index.replace(script, 'assets/new.js').replace(style, 'assets/new.css'))
 
 const port = 5191, origin = `http://127.0.0.1:${port}`, api = 'https://alex-crm-api.alexeasyrepair.workers.dev'

@@ -41,4 +41,4 @@ jobs:
       - if: matrix.part == 'lines'
         run: node scripts/line-payments.browser.mjs release
       - if: matrix.part == 'marks-and-signature'
-        run: node scripts/part-marks.browser.mjs release && node scripts/client-approval.browser.mjs release
+        run: status=0; node scripts/part-marks.browser.mjs release || status=1; LIVE_SITE="$SITE" node scripts/client-approval.browser.mjs || status=1; exit $status
