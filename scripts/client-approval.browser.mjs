@@ -38,7 +38,7 @@ await lab.addJob('W-2', [['Heating element', 9500], ['Labor', 16000]], { custome
 await lab.addJob('W-3', [['Door hinge kit', 12000], ['Labor', 18000]], { customer: 'Imogen Tarrant' })
 await lab.addJob('W-4', [['Water valve', 8000], ['Labor', 15000]], { customer: 'Desmond Achterberg' })
 const order = async id => (await lab.db.query('select status, service_date::text as day, invoice::text as total, finance_items as items, payments from jobs where id = $1', [id])).rows[0]
-const browser = await chromium.launch()
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL })
 const problems = []
 async function openPage(width = 390, height = 844) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: width < 600, hasTouch: width < 600, timezoneId: 'America/Indiana/Indianapolis', locale: 'en-US' })
