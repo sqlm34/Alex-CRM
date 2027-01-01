@@ -122,6 +122,11 @@
     const clear = el('button', { type: 'button' }, 'Clear')
     clear.addEventListener('click', pad.clear)
     const problem = el('p', { class: 'problem', role: 'alert' })
+    const noName = 'Please type your full name.', noSignature = 'Please sign in the box above.'
+    // A hint goes away as soon as the client does what it asks. Its place stays until the next press, so the field does not move under the finger.
+    const answered = text => () => { if (problem.textContent === text) problem.style.visibility = 'hidden' }
+    name.addEventListener('input', answered(noName))
+    pad.box.addEventListener('pointerdown', answered(noSignature))
     const button = el('button', { class: 'go' }, 'Sign and approve')
     const box = el('form', { novalidate: '' },
       el('p', { class: 'agree' }, approval.agreement),
@@ -132,10 +137,10 @@
     box.addEventListener('submit', async event => {
       event.preventDefault()
       if (busy) return
-      problem.textContent = ''
-      if (name.value.trim().length < 2) { problem.textContent = 'Please type your full name.'; name.focus(); return }
+      problem.textContent = problem.style.visibility = ''
+      if (name.value.trim().length < 2) { problem.textContent = noName; name.focus(); return }
       const signature = pad.read()
-      if (!signature) { problem.textContent = 'Please sign in the box above.'; return }
+      if (!signature) { problem.textContent = noSignature; return }
       busy = button.disabled = true
       button.textContent = 'Saving...'
       try {
