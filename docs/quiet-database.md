@@ -1,8 +1,8 @@
 # The database sleeps when there is nothing to do
 
-Live since Jan 1, 2027, 4:18 PM, on the owner's yes: Worker 25524c92-178f-4a6b-982e-798ce3395a00 (the version before this change, 3a4a2851, plus exactly the three pieces). No site change.
+Live since Jan 1, 2027, 4:18 PM, on the owner's yes: Worker 258bb71e-1d55-4603-9e26-6d5bf1c2d4df (the version before this change, 3a4a2851, plus exactly the three pieces). No site change.
 Undo: Cloudflare > alex-crm-api > Deployments > promote 3a4a2851-7bd6-4073-8652-441a4f56d4c7.
-The next CRM release has to be built on 25524c92, or this is lost and the database is awake around the clock again.
+The next CRM release has to be built on 258bb71e, or this is lost and the database is awake around the clock again.
 
 Neon charges for the hours the database is awake, and it falls asleep after 5 quiet minutes. The Worker's schedule (`*/5 * * * *`) asked it something every 5 minutes, so it never slept: 24 hours a day, also at night.
 
@@ -22,4 +22,4 @@ Notes: two small objects in the private attachments bucket, `system/quiet-db/sta
 ## Release
 `node scripts/quiet-db-live-patch.mjs <live-worker.js> <output.js>` or `--print` for the pieces. It stops if the live code is not what it expects. No site change.
 Off without a release of code: variable `QUIET_DB=off`. Undo: promote the version before.
-After it: the Worker log says "Quiet database: full run, <why>" for every opened run and nothing for a quiet one.
+After it: the Worker log says "Quiet database: full run, <why>" for every opened run, nothing for a quiet one, and "Quiet database: change, api/jobs" for a change (the first two parts of the address).
