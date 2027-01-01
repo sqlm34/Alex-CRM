@@ -82,6 +82,7 @@ export async function createLab(settings = {}) {
       [id, fields.customer || 'Nora Whitfield', fields.status || 'in_progress'])
     await price(id, lines)
   }
-  return { db, api, token, addJob, price, pay, pushes, blocked, handle, settle, close: async () => { await settle(); globalThis.fetch = realFetch; await db.close() } }
+  const cron = async () => { await worker.scheduled({}, env, ctx); await settle() }
+  return { db, api, cron, token, addJob, price, pay, pushes, blocked, handle, settle, close: async () => { await settle(); globalThis.fetch = realFetch; await db.close() } }
 }
 export const signature = [[[100, 200], [180, 90], [260, 210], [340, 120]], [[400, 160], [560, 150]]]

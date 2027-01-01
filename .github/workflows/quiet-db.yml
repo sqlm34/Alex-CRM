@@ -1,0 +1,35 @@
+name: Quiet database checks
+on:
+  push:
+    branches: [claude/neon-sleep]
+    paths-ignore: ["docs/**"]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [source, release]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - if: matrix.part == 'source'
+        run: npx tsc -b && npx eslint worker/quietDb.ts && node --test scripts/quiet-db.test.mjs scripts/quiet-db-worker.test.mjs scripts/workiz-sync.test.mjs scripts/booking-notifications.test.mjs
+      - name: Server bundle as it is live, with this change added
+        if: matrix.part == 'release'
+        run: |
+          git fetch --depth 1 origin feat/claude-connector && git worktree add ../base FETCH_HEAD && ln -s "$PWD/node_modules" ../base/node_modules
+          (cd ../base && npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/base")
+          here="$PWD/scripts"; cd "$RUNNER_TEMP"
+          node "$here/approval-live-patch.mjs" base/index.js a.js && node "$here/part-marks-live-patch.mjs" a.js b.js
+          node "$here/line-payments-live-patch.mjs" b.js c.js && node "$here/invoice-live-patch.mjs" c.js d.js
+          node "$here/quiet-db-live-patch.mjs" d.js release.js
+          echo "APPROVAL_WORKER=$RUNNER_TEMP/release.js" >> "$GITHUB_ENV"
+      - if: matrix.part == 'release'
+        run: for test in quiet-db-worker invoice-pdf line-payments part-marks client-approval; do node --test "scripts/$test.test.mjs" || exit 1; done

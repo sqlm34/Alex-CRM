@@ -42,7 +42,8 @@ import { isBlockedClient } from './blockedClients'
 import { ReceptionistError } from '../shared/receptionist'
 import { bookingPayloadHash, bookingReceiptLookup, bookingPersistenceStatements, type BookingReceipt } from './bookingPersistence'
 import { normalizeBookingSource, type BookingSource } from '../src/bookingSource'
-import { queueWorkizSync, safelySyncWorkiz, setWorkizMode, workizStatus, type Sql as WorkizSql } from './workizSync'
+import { queueWorkizSync, safelySyncWorkiz, setWorkizMode, workizApi, workizStatus, type Sql as WorkizSql } from './workizSync'
+import { noteChange, openQuietly } from './quietDb'
 import { isItemPricingVersion, itemSalePrice, prepareItemPricing } from '../src/itemPricing'
 import {
   attachmentUploadUrlTtlSeconds,
@@ -392,6 +393,10 @@ let bookingTablesReady = false
 export default {
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     env = nestwiseEnvironment(env)
+    // Lets the database sleep when there is nothing to do (worker/quietDb.ts).
+    const quietly = await openQuietly(env, ctx, () => getSql(env) as WorkizSql, workizApi, calendarConnected(env))
+    if (!quietly) return
+    ctx = quietly
     if (env.MCP_ENABLED === 'true') {
       const sql = getSql(env)
       ctx.waitUntil(sql.transaction([
@@ -421,6 +426,7 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     env = nestwiseEnvironment(env)
     queueWorkizSync(request, env, ctx, () => getSql(env) as WorkizSql)
+    noteChange(request, env, ctx)
     const mcpPath = new URL(request.url).pathname
     if (mcpPath === '/mcp' || mcpPath.startsWith('/mcp/') || mcpPath === '/.well-known/oauth-protected-resource/mcp' || mcpPath === '/.well-known/openai-apps-challenge') {
       // Isolated opt-in route: existing website and Retell routes retain their behavior.
