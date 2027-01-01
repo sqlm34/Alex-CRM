@@ -1,11 +1,11 @@
 name: Signature field checks
 on:
   push:
-    branches: [claude/big-signature-field]
+    branches: [claude/signature-field-probe]
 permissions:
   contents: read
 concurrency:
-  group: signature-field
+  group: probe
   cancel-in-progress: true
 jobs:
   field:
