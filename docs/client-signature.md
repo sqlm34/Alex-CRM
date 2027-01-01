@@ -67,3 +67,11 @@ Order: server first (an older site ignores it), then the site.
 ## Tried by the owner, Dec 30, 2026
 Test order 225 on the live CRM: the text from the phone, the client page and the finger signature all worked (signed 3:11 PM). The order
 was then canceled and hidden; the site is now main e3f12f6, `assets/index-hide-test-225-20261230.js` (undo: revert e3f12f6).
+
+## The large field, Dec 31, 2026 (8:50 PM)
+The owner asked for a large rectangle, because clients could not hit the field with a finger. Only the page in `sign/` changed; the server and the CRM did not.
+The field was about 320 x 116 on a phone; now it is as wide as the sheet and half of the screen high (260 to 440), sideways the whole width. The page scales the finished drawing,
+without changing its shape, into the 1000 x 360 box that the server checks and the order shows. Turning the phone keeps the drawing.
+Checks: `scripts/signature-field.browser.mjs` (workflow "Signature field checks"), 14 screens, Chromium and WebKit. Not tried on a real phone.
+Live: `main` 666b79d and the next commit, which only changes `?v=` in `sign/index.html`. Undo: revert both. After a push wait about a minute before opening a file under
+its new `?v=` address: opened too early, the old file stays cached under the new address.
