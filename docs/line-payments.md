@@ -1,6 +1,8 @@
 # Paid and Refund on the lines of an order
 
-Preview. Nothing is live. The release waits for the owner's own yes.
+Live since Dec 31, 2026, 8:10 PM (Indianapolis), together with the invoice fix: site main 455ea8a (files cf891b4) with `assets/index-line-payments-20261231.js/.css` and `assets/invoice-20261231.css`, `desktop-20261230.css` still linked; Worker ada7142f.
+Undo: `git revert 455ea8a` on `main`; promote Worker 42876ca9 (a70c49d6 is the same release without the evening date fix). The table `job_payment_lines` can stay.
+Checked live: 227 orders identical before and after, the Invoice window at computer and phone width, Paid on a paid order, "Choose what it was for" on a part-paid one, the PDF mailed to the owner's own canceled test order. Not checked: a real phone, a new payment or refund on the live CRM.
 
 Each line under Work and parts says by itself what happened to its money:
 - **Paid** (green): the line is paid in full.
