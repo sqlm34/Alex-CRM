@@ -53,37 +53,54 @@
         .filter(([, cents]) => cents > 0).map(([label, cents]) => el('li', {}, el('span', {}, label), el('b', {}, money(cents)))))),
   ]
 
+  // The field is as large as the phone allows, so its shape differs from phone to phone. The paper takes the field's size at the first touch; when the phone
+  // is turned, the whole drawing stays visible and the client can go on. The server and the order know one shape (width x height), so the finished drawing is fitted into it.
   function signaturePad() {
     const ink = svg('path', {})
-    const box = svg('svg', { class: 'pad', viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-labelledby': 'pad-label' }, svg('line', { x1: 60, x2: width - 60, y1: height - 80, y2: height - 80 }), ink)
-    let strokes = [], current, pointer
-    const limit = (value, max) => Math.min(max, Math.max(0, Math.round(value)))
+    const box = svg('svg', { class: 'pad', role: 'img', 'aria-labelledby': 'pad-label' }, ink)
+    let strokes = [], current, pointer, paper
     const point = event => {
-      const area = box.getBoundingClientRect()
-      return [limit((event.clientX - area.left) / area.width * width, width), limit((event.clientY - area.top) / area.height * height, height)]
+      const area = box.getBoundingClientRect(), scale = Math.min(area.width / paper.width, area.height / paper.height)
+      const place = (value, start, size, length) => (Math.min(size, Math.max(0, value - start)) - size / 2) / scale + length / 2
+      return [place(event.clientX, area.left, area.width, paper.width), place(event.clientY, area.top, area.height, paper.height)]
     }
     const draw = () => ink.setAttribute('d', path(strokes))
+    // A finger on the field only draws: the page does not scroll, zoom or select text, also on older phones.
+    box.addEventListener('touchstart', event => { if (event.cancelable) event.preventDefault() }, { passive: false })
+    box.addEventListener('contextmenu', event => event.preventDefault())
     box.addEventListener('pointerdown', event => {
       if (pointer !== undefined || strokes.length >= 60) return
       event.preventDefault()
       document.activeElement?.blur?.()
       pointer = event.pointerId
       box.setPointerCapture(pointer)
+      if (!strokes.length) {
+        const area = box.getBoundingClientRect()
+        paper = { width: area.width, height: area.height }
+        box.setAttribute('viewBox', `0 0 ${paper.width} ${paper.height}`)
+      }
       strokes.push(current = [point(event)])
       draw()
     })
     box.addEventListener('pointermove', event => {
       if (event.pointerId !== pointer) return
       const next = point(event), last = current[current.length - 1]
-      if (Math.hypot(next[0] - last[0], next[1] - last[1]) < 5 || strokes.reduce((sum, stroke) => sum + stroke.length, 0) >= 3000) return
+      if (Math.hypot(next[0] - last[0], next[1] - last[1]) < 2 || strokes.reduce((sum, stroke) => sum + stroke.length, 0) >= 3000) return
       current.push(next)
       draw()
     })
     const lift = event => { if (event.pointerId === pointer) pointer = undefined }
-    box.addEventListener('pointerup', lift)
-    box.addEventListener('pointercancel', lift)
-    const length = () => strokes.reduce((sum, stroke) => sum + stroke.reduce((part, [x, y], index) => part + (index ? Math.hypot(x - stroke[index - 1][0], y - stroke[index - 1][1]) : 0), 0), 0)
-    return { box, clear: () => { strokes = []; draw() }, read: () => length() >= 120 ? strokes : null }
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) box.addEventListener(name, lift)
+    const fitted = () => {
+      const all = strokes.flat(), edge = 12
+      if (!all.length) return []
+      const range = axis => all.reduce(([low, high], spot) => [Math.min(low, spot[axis]), Math.max(high, spot[axis])], [Infinity, -Infinity])
+      const [left, right] = range(0), [top, bottom] = range(1)
+      const scale = Math.min(width / paper.width, (width - 2 * edge) / Math.max(1, right - left), (height - 2 * edge) / Math.max(1, bottom - top))
+      return strokes.map(stroke => stroke.map(([x, y]) => [Math.round((x - (left + right) / 2) * scale + width / 2), Math.round((y - (top + bottom) / 2) * scale + height / 2)]))
+    }
+    const length = lines => lines.reduce((sum, stroke) => sum + stroke.reduce((part, [x, y], index) => part + (index ? Math.hypot(x - stroke[index - 1][0], y - stroke[index - 1][1]) : 0), 0), 0)
+    return { box, clear: () => { strokes = []; draw() }, read: () => { const lines = fitted(); return length(lines) >= 120 ? lines : null } }
   }
 
   function signed(approval) {

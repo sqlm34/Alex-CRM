@@ -33,9 +33,15 @@ label { display: block; margin-top: 18px; font-size: 15px; font-weight: 600; col
 input { display: block; width: 100%; min-height: 50px; margin-top: 5px; padding: 11px 13px; border: 1px solid #cfccc2; border-radius: 11px; background: #fff; color: var(--ink); font: inherit; font-size: 17px; font-weight: 500; }
 .pad-head { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font-size: 15px; font-weight: 600; color: var(--soft); }
 .pad-head button { min-height: 44px; padding: 0 4px; border: 0; background: none; color: #1c63b0; font: inherit; cursor: pointer; }
-.pad { display: block; width: 100%; border: 1px solid #cfccc2; border-radius: 11px; background: #fff; touch-action: none; cursor: crosshair; }
-.pad line { stroke: #cfccc2; stroke-width: 3; }
+/* As wide as the sheet and about half of the screen; the grey line to sign on belongs to the field, not to the drawing. */
+.pad { display: block; width: calc(100% + 20px); height: 340px; height: clamp(260px, 50vh, 440px); height: clamp(260px, 50svh, 440px); margin: 0 -10px; box-shadow: inset 0 0 0 2px #8b93a0; border-radius: 12px; background: linear-gradient(#cfccc2, #cfccc2) center bottom 24% / calc(100% - 40px) 2px no-repeat #fff; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; cursor: crosshair; }
 .pad path, .signature path { fill: none; stroke: #0e2546; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.pad path { stroke-width: 3; vector-effect: non-scaling-stroke; }
+/* A phone turned sideways: the field takes the whole width, with room left to scroll past it. */
+@media (orientation: landscape) and (max-height: 520px) {
+  main { max-width: 960px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+  .pad { height: 210px; height: clamp(150px, calc(100vh - 90px), 340px); height: clamp(150px, calc(100svh - 90px), 340px); }
+}
 .signature { display: block; width: 100%; max-width: 320px; }
 .problem { margin-top: 14px; color: var(--red); font-weight: 600; }
 .problem:empty { display: none; }
