@@ -4,9 +4,20 @@ on:
     branches: [claude/big-signature-field]
 permissions:
   contents: read
+concurrency:
+  group: signature-field
+  cancel-in-progress: true
 jobs:
   field:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { engine: chromium, install: npx playwright install chromium }
+          - { engine: webkit, install: npx playwright install --with-deps webkit }
     runs-on: ubuntu-latest
+    env:
+      ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,7 +26,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --test scripts/client-approval.test.mjs
-      - run: npx playwright install --with-deps chromium webkit
+      - run: ${{ matrix.install }}
       - name: Sign on phones of several sizes
         run: |
           git fetch --depth 1 origin main

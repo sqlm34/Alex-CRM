@@ -20,7 +20,8 @@ const server = createServer((request, response) => {
 }).listen(port, '127.0.0.1')
 
 const lab = await createLab(), problems = []
-const browsers = { chromium: await chromium.launch(), webkit: await webkit.launch() }
+const engines = process.env.ENGINE ? [process.env.ENGINE] : ['chromium', 'webkit'] // ENGINE=webkit runs one of them
+const browsers = Object.fromEntries(await Promise.all(engines.map(async engine => [engine, await { chromium, webkit }[engine].launch()])))
 async function openPage(engine, width, height) {
   const phone = Math.min(width, height) < 600
   const context = await browsers[engine].newContext({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: phone, hasTouch: phone, timezoneId: 'America/Indiana/Indianapolis', locale: 'en-US' })
@@ -156,15 +157,15 @@ const before = async () => {
 
 try {
   const sizes = [['chromium', 320, 568], ['chromium', 360, 640], ['chromium', 390, 740], ['chromium', 430, 800], ['chromium', 640, 300], ['chromium', 844, 340], ['chromium', 820, 1100], ['chromium', 1280, 900],
-    ['webkit', 320, 454], ['webkit', 375, 553], ['webkit', 390, 664], ['webkit', 430, 739], ['webkit', 568, 232], ['webkit', 844, 340]]
+    ['webkit', 320, 454], ['webkit', 375, 553], ['webkit', 390, 664], ['webkit', 430, 739], ['webkit', 568, 232], ['webkit', 844, 340]].filter(([engine]) => browsers[engine])
   const failures = []
   const run = async (label, work) => { try { console.log(await work()) } catch (error) { failures.push(label); console.error(`FAILED ${label}:`, error.message) } }
-  await run('before', before)
+  if (browsers.chromium) await run('before', before)
   for (const size of sizes) await run(size.join(' '), () => walk(size))
-  await run('longest', longest)
+  if (browsers.chromium) await run('longest', longest)
 
   // How the order in the live CRM shows a signature from the large field.
-  await run('order', async () => {
+  if (browsers.chromium) await run('order', async () => {
     const page = await openPage('chromium', 390, 844), user = (await lab.api('GET', 'auth/me', undefined, lab.token)).data
     await page.addInitScript(auth => localStorage.setItem('alex-crm-auth', auth), JSON.stringify({ token: lab.token, user }))
     await page.goto(`${origin}/`)
