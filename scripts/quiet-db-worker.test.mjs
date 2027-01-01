@@ -43,7 +43,7 @@ test('a saved order, and a visit booked in Workiz, are handled at the next run',
   pass(5); await tick(); pass(5)
   const date = new Date(Date.now() + 6 * 864e5).toISOString().slice(0, 10)
   jobs = [{ id: 'W-1', status: 'Submitted', date: `${date} 09:00:00`, endDate: `${date} 11:00:00`, isScheduled: true, jobType: { name: 'Dryer Repair' }, team: [{ id: 'U' }],
-    clientInfo: { firstName: 'Test', lastName: 'Person', primaryPhone: '3175550777', addressDetails: { country: 'US', state: 'IN', city: 'Carmel', zipCode: '46032', address: '10 Sample St' } } }]
+    clientInfo: { firstName: 'Test', lastName: 'Person', primaryPhone: '3175550777', addressDetails: { country: 'US', state: 'IN', city: 'Carmel', zipCode: '46032', address: '10 Sample St', latitude: 39.97, longitude: -86.12 } } }]
   assert.ok(await tick() > 0)
   assert.equal((await lab.db.query("select id from jobs where phone like '%0777'")).rows.length, 1)
   pass(61); await tick(); pass(5); assert.equal(await tick(), 0)
