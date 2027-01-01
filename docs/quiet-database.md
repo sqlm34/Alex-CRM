@@ -7,7 +7,7 @@ The next CRM release has to be built on eea764f8, or this is lost and the databa
 Neon charges for the hours the database is awake, and it falls asleep after 5 quiet minutes. The Worker's schedule (`*/5 * * * *`) asked it something every 5 minutes, so it never slept: 24 hours a day, also at night.
 
 `worker/quietDb.ts` stands in front of that run. The run still starts every 5 minutes and still looks at Workiz every time. It opens the database only when
-- something was saved through the CRM, the website, Emily or a connector in the last 15 minutes,
+- something was saved through the CRM, the website, Emily or a connector in the last 15 minutes (Claude and ChatGPT ask the booking connector for its list of tools about twice an hour; that saves nothing and does not count),
 - Workiz shows a visit or time off the last run has not seen,
 - a client message, a repeated Workiz copy or a Nestwise event is due,
 - the last full run was an hour ago,

@@ -148,6 +148,26 @@ test('after any change in the CRM the run works as always for a quarter of an ho
   for (const path of ['/api/public/bookings', '/mcp', '/api/receptionist/retell/webhook', '/api/jobs/J-1']) assert.equal(quiet.changesSomething('POST', path), true, path)
 })
 
+test('a connector that only asks does not keep the database awake, a booking through it does', async () => {
+  const { env, notes } = await crm()
+  let now = Date.now()
+  const call = async (body, path = '/mcp/claude') => {
+    now += 5 * minute; notes.delete(changeKey)
+    const waits = [], request = new Request(`https://crm.test${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) })
+    quiet.noteChange(request, env, { waitUntil: promise => waits.push(promise) }, now)
+    assert.equal(await request.text(), typeof body === 'string' ? body : JSON.stringify(body), 'the connector still reads the whole request')
+    await Promise.all(waits)
+    return notes.has(changeKey)
+  }
+  const tool = name => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } })
+  for (const method of ['initialize', 'notifications/initialized', 'ping', 'tools/list', 'prompts/list', 'resources/list', 'resources/templates/list', 'resources/read']) assert.equal(await call({ jsonrpc: '2.0', id: 1, method }), false, method)
+  for (const name of ['getBusinessInfo', 'getServices', 'getBusinessPolicies', 'checkServiceArea', 'getAvailableSlots']) { assert.equal(await call(tool(name)), false, name); assert.equal(await call(tool(name), '/mcp'), false, name) }
+  for (const name of ['createBooking', 'cancelBooking', 'anythingNew', undefined]) assert.equal(await call(tool(name)), true, String(name))
+  for (const body of [[tool('createBooking')], [tool('getServices')], 'not json', 'null', `{"method":"ping","x":"${'x'.repeat(40000)}"}`, { method: 'tools/call' }, { method: 'something/new' }]) assert.equal(await call(body), true)
+  assert.equal(await call({ method: 'ping' }, '/mcp/confirm/guest/finish'), true, 'the confirmation page')
+  assert.equal(await call({ method: 'ping' }, '/api/public/bookings'), true)
+})
+
 test('client messages go out on time: the run wakes for the next one and ignores those that can never be sent', async () => {
   const { query, tick, rest, calm, note } = await crm()
   await addOrder(query, 'J-1')

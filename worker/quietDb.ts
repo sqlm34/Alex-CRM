@@ -1,6 +1,6 @@
 // Lets the database fall asleep between visits: the five-minute run opens it only when there is something to do.
 // It runs in full, exactly as before, when
-//   - anything was changed through the CRM, the website, Emily or a connector in the last 15 minutes,
+//   - anything was changed through the CRM, the website, Emily or a connector in the last 15 minutes (a connector that only asks changes nothing),
 //   - Workiz shows a visit or time off that the last full run has not seen,
 //   - a client message, a Workiz copy or a Nestwise event is due,
 //   - the last full run was an hour ago, or anything about this check is unknown or fails.
@@ -28,12 +28,34 @@ let noted = 0
 export function changesSomething(method: string, path: string) {
   return !['GET', 'HEAD', 'OPTIONS'].includes(method) && !path.startsWith('/api/auth/')
 }
+/** Claude and ChatGPT ask a connector for its list of tools many times a day; such a call saves nothing. */
+const askingTools = ['getBusinessInfo', 'getServices', 'getBusinessPolicies', 'checkServiceArea', 'getAvailableSlots']
+export function onlyAsks(call: unknown) {
+  const { method, params } = (call ?? {}) as { method?: unknown; params?: { name?: unknown } | null }
+  if (method === 'tools/call') return askingTools.includes(String(params?.name))
+  return typeof method === 'string' && /^(initialize|ping|notifications\/[\w/]+|(tools|prompts|resources|resources\/templates)\/list|resources\/read)$/.test(method)
+}
+async function readCall(copy: Request): Promise<unknown> {
+  const reader = copy.body!.getReader(), decoder = new TextDecoder()
+  let text = '', size = 0
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    size += part.value.length
+    if (size > 32768) { await reader.cancel(); return null }
+    text += decoder.decode(part.value, { stream: true })
+  }
+  return JSON.parse(text + decoder.decode())
+}
 export function noteChange(request: Request, env: QuietEnv, ctx: Waits, now = Date.now()) {
-  const bucket = store(env)
-  if (!bucket || !changesSomething(request.method, new URL(request.url).pathname) || now - noted < minute) return
-  noted = now
-  const save = () => bucket.put(changeKey, JSON.stringify({ at: now }))
-  ctx.waitUntil(save().catch(save).catch(() => { noted = 0; console.error('Quiet database: change not noted') }))
+  const bucket = store(env), path = new URL(request.url).pathname
+  if (!bucket || !changesSomething(request.method, path) || now - noted < minute) return
+  const note = () => {
+    if (now - noted < minute) return
+    noted = now
+    const save = () => bucket.put(changeKey, JSON.stringify({ at: now }))
+    return save().catch(save).then(() => undefined, () => { noted = 0; console.error('Quiet database: change not noted') })
+  }
+  if (!['/mcp', '/mcp/claude'].includes(path) || !request.body) return void ctx.waitUntil(Promise.resolve(note()))
+  ctx.waitUntil(readCall(request.clone()).then(onlyAsks, () => false).then(asks => asks ? undefined : note()))
 }
 
 // ---------- Workiz, read without the database ----------
