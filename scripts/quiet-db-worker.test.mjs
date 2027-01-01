@@ -50,6 +50,7 @@ test('a saved order, and a visit booked in Workiz, are handled at the next run',
   await lab.api('GET', 'jobs', undefined, lab.token); await lab.api('POST', 'auth/heartbeat', {}, lab.token)
   assert.equal(await tick(), 0, 'looking at the CRM changes nothing')
   notes.delete(changeKey)
+  const now = Date.now; Date.now = () => now() + 2 * minute // a change is noted at most once a minute
   await lab.api('POST', 'availability-blocks', { date, allDay: true }, lab.token)
   assert.ok(notes.has(changeKey), 'a change is noted')
   assert.ok(await tick() > 0)
