@@ -160,10 +160,13 @@ test('a connector that only asks does not keep the database awake, a booking thr
     return notes.has(changeKey)
   }
   const tool = name => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } })
-  for (const method of ['initialize', 'notifications/initialized', 'ping', 'tools/list', 'prompts/list', 'resources/list', 'resources/templates/list', 'resources/read']) assert.equal(await call({ jsonrpc: '2.0', id: 1, method }), false, method)
+  for (const method of ['initialize', 'notifications/initialized', 'ping', 'tools/list', 'prompts/list', 'resources/list', 'resources/templates/list', 'resources/read', 'server/discover', 'something/new']) assert.equal(await call({ jsonrpc: '2.0', id: 1, method }), false, method)
   for (const name of ['getBusinessInfo', 'getServices', 'getBusinessPolicies', 'checkServiceArea', 'getAvailableSlots']) { assert.equal(await call(tool(name)), false, name); assert.equal(await call(tool(name), '/mcp'), false, name) }
   for (const name of ['createBooking', 'cancelBooking', 'anythingNew', undefined]) assert.equal(await call(tool(name)), true, String(name))
-  for (const body of [[tool('createBooking')], [tool('getServices')], 'not json', 'null', `{"method":"ping","x":"${'x'.repeat(40000)}"}`, { method: 'tools/call' }, { method: 'something/new' }]) assert.equal(await call(body), true)
+  assert.equal(await call([tool('getServices'), { method: 'ping' }]), false)
+  for (const body of [[tool('getServices'), tool('createBooking')], 'not json', 'null', '{}', `{"method":"ping","x":"${'x'.repeat(40000)}"}`, { method: 'tools/call' }]) assert.equal(await call(body), true)
+  assert.equal(quiet.changesSomething('DELETE', '/mcp/claude'), false, 'the end of a connection')
+  assert.equal(quiet.changesSomething('DELETE', '/api/jobs/J-1'), true)
   assert.equal(await call({ method: 'ping' }, '/mcp/confirm/guest/finish'), true, 'the confirmation page')
   assert.equal(await call({ method: 'ping' }, '/api/public/bookings'), true)
 })

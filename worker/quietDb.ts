@@ -24,16 +24,17 @@ const store = (env: QuietEnv) => env.ATTACHMENTS_BUCKET as Store | undefined
 
 // ---------- changes ----------
 let noted = 0
-/** Presence and sign-in calls write nothing that the five-minute run looks at. */
+const connector = ['/mcp', '/mcp/claude']
+/** Presence and sign-in calls write nothing that the five-minute run looks at; a connector answers only POST. */
 export function changesSomething(method: string, path: string) {
-  return !['GET', 'HEAD', 'OPTIONS'].includes(method) && !path.startsWith('/api/auth/')
+  return !['GET', 'HEAD', 'OPTIONS'].includes(method) && !path.startsWith('/api/auth/') && (method === 'POST' || !connector.includes(path))
 }
-/** Claude and ChatGPT ask a connector for its list of tools many times a day; such a call saves nothing. */
+/** Claude and ChatGPT open a connector and ask for its tools many times a day. Only a tool call can save something, and not these. */
 const askingTools = ['getBusinessInfo', 'getServices', 'getBusinessPolicies', 'checkServiceArea', 'getAvailableSlots']
-export function onlyAsks(call: unknown) {
+export function onlyAsks(call: unknown): boolean {
+  if (Array.isArray(call)) return call.every(onlyAsks)
   const { method, params } = (call ?? {}) as { method?: unknown; params?: { name?: unknown } | null }
-  if (method === 'tools/call') return askingTools.includes(String(params?.name))
-  return typeof method === 'string' && /^(initialize|ping|notifications\/[\w/]+|(tools|prompts|resources|resources\/templates)\/list|resources\/read)$/.test(method)
+  return typeof method === 'string' && (method !== 'tools/call' || askingTools.includes(String(params?.name)))
 }
 async function readCall(copy: Request): Promise<unknown> {
   const reader = copy.body!.getReader(), decoder = new TextDecoder()
@@ -51,10 +52,11 @@ export function noteChange(request: Request, env: QuietEnv, ctx: Waits, now = Da
   const note = () => {
     if (now - noted < minute) return
     noted = now
+    console.log('Quiet database: change,', path.split('/').slice(1, 3).join('/')) // never an order, a client or a link
     const save = () => bucket.put(changeKey, JSON.stringify({ at: now }))
     return save().catch(save).then(() => undefined, () => { noted = 0; console.error('Quiet database: change not noted') })
   }
-  if (!['/mcp', '/mcp/claude'].includes(path) || !request.body) return void ctx.waitUntil(Promise.resolve(note()))
+  if (!connector.includes(path) || !request.body) return void ctx.waitUntil(Promise.resolve(note()))
   ctx.waitUntil(readCall(request.clone()).then(onlyAsks, () => false).then(asks => asks ? undefined : note()))
 }
 
