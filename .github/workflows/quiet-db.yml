@@ -20,7 +20,7 @@ jobs:
           cache: npm
       - run: npm ci
       - if: matrix.part == 'source'
-        run: npx tsc -b && npx eslint worker/quietDb.ts && node --test scripts/quiet-db.test.mjs scripts/quiet-db-worker.test.mjs scripts/workiz-sync.test.mjs scripts/booking-notifications.test.mjs
+        run: npx tsc -b && npx eslint worker/quietDb.ts && node --test scripts/quiet-db.test.mjs scripts/quiet-db-live-patch.test.mjs scripts/quiet-db-worker.test.mjs scripts/workiz-sync.test.mjs scripts/booking-notifications.test.mjs
       - name: Server bundle as it is live, with this change added
         if: matrix.part == 'release'
         run: |

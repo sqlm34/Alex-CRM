@@ -8,7 +8,8 @@
 type Store = { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string): Promise<unknown> }
 export type QuietEnv = { ATTACHMENTS_BUCKET?: unknown; WORKIZ_API_KEY?: string; QUIET_DB?: string }
 type Sql = { query(text: string, values?: unknown[]): Promise<Record<string, unknown>[]> }
-type Api = { call(method: 'GET', path: string): Promise<any> }
+type Item = Record<string, unknown> & { jobType?: { name?: unknown } | null }
+type Api = { call(method: 'GET', path: string): Promise<{ data?: unknown; hasMore?: unknown } | null> }
 type Waits = { waitUntil(promise: Promise<unknown>): void }
 type State = { ranAt: number; nextAt: number; busyUntil: number; seen: string }
 
@@ -38,11 +39,11 @@ export function noteChange(request: Request, env: QuietEnv, ctx: Waits, now = Da
 // ---------- Workiz, read without the database ----------
 const day = (now: number, days = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Indianapolis', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now + days * 1440 * minute))
 async function list(api: Api, path: string) {
-  const items: any[] = []
+  const items: Item[] = []
   for (let page = 1; page <= 5; page++) {
     const result = await api.call('GET', `${path}&pageSize=100&page=${page}`)
     if (!Array.isArray(result?.data)) throw new Error('unexpected_list')
-    items.push(...result.data)
+    items.push(...result.data as Item[])
     if (!result.hasMore) return items
   }
   throw new Error('too_many_pages')
