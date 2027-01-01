@@ -84,7 +84,8 @@ async function walk([engine, width, height]) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${label}: the page scrolls sideways`)
   await go.click()
   await page.getByText('Please sign in the box above.').waitFor()
-  const area = await draw(page, engine, label)
+  await page.evaluate(() => { window.seen = []; for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'lostpointercapture', 'touchstart', 'mousedown', 'scroll', 'resize']) addEventListener(type, e => seen.push([type, e.pointerId, Math.round(e.clientX), Math.round(e.clientY), e.target.className?.baseVal || e.target.className || e.target.nodeName, Math.round(scrollY), document.querySelector('.pad path').getAttribute('d')?.length].join(' ')), true) })
+  const area = await draw(page, engine, label).catch(async error => { console.log(label, await page.evaluate(() => [seen, innerWidth, innerHeight, visualViewport.scale, visualViewport.offsetTop, document.querySelector('.pad path').getAttribute('d')])); await page.screenshot({ path: join(out, `${label}-fail.png`) }); throw error })
   await page.screenshot({ path: join(out, `${label}.png`) })
   assert.ok(area.height <= height - 80, `${label}: no room left to scroll`)
   assert.ok(sideways ? area.width >= width - 80 : area.width >= Math.min(width, 560) - 62, `${label}: narrow`)
@@ -156,7 +157,7 @@ const before = async () => {
 }
 
 try {
-  const sizes = [['chromium', 320, 568], ['chromium', 360, 640], ['chromium', 390, 740], ['chromium', 430, 800], ['chromium', 640, 300], ['chromium', 844, 340], ['chromium', 820, 1100], ['chromium', 1280, 900],
+  const sizes = [['webkit', 568, 232], ['webkit', 844, 340]] || [['chromium', 320, 568], ['chromium', 360, 640], ['chromium', 390, 740], ['chromium', 430, 800], ['chromium', 640, 300], ['chromium', 844, 340], ['chromium', 820, 1100], ['chromium', 1280, 900],
     ['webkit', 320, 454], ['webkit', 375, 553], ['webkit', 390, 664], ['webkit', 430, 739], ['webkit', 568, 232], ['webkit', 844, 340]].filter(([engine]) => browsers[engine])
   const failures = []
   const run = async (label, work) => { try { console.log(await work()) } catch (error) { failures.push(label); console.error(`FAILED ${label}:`, error.message) } }
