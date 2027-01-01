@@ -1,8 +1,8 @@
 # The database sleeps when there is nothing to do
 
-Live since Jan 1, 2027, 4:18 PM, on the owner's yes: Worker eea764f8-d399-462c-9769-8bf2ff323431 (the version before, 3a4a2851, plus exactly the three pieces). No site change.
+Live since Jan 1, 2027, 4:18 PM, on the owner's yes: Worker 25524c92-178f-4a6b-982e-798ce3395a00 (the version before this change, 3a4a2851, plus exactly the three pieces). No site change.
 Undo: Cloudflare > alex-crm-api > Deployments > promote 3a4a2851-7bd6-4073-8652-441a4f56d4c7.
-The next CRM release has to be built on eea764f8, or this is lost and the database is awake around the clock again.
+The next CRM release has to be built on 25524c92, or this is lost and the database is awake around the clock again.
 
 Neon charges for the hours the database is awake, and it falls asleep after 5 quiet minutes. The Worker's schedule (`*/5 * * * *`) asked it something every 5 minutes, so it never slept: 24 hours a day, also at night.
 
