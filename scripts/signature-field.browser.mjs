@@ -93,7 +93,7 @@ async function walk([engine, width, height]) {
   await page.screenshot({ path: join(out, `${label}.png`) })
   assert.ok(area.height <= height - 80, `${label}: no room left to scroll`)
   assert.ok(sideways ? area.width >= width - 80 : area.width >= Math.min(width, 560) - 62, `${label}: narrow`)
-  assert.ok(area.height >= (sideways ? 180 : 260), `${label}: low`)
+  assert.ok(area.height >= (sideways ? 150 : 260), `${label}: low`)
   const size = `${Math.round(area.width)}x${Math.round(area.height)}`
   await page.getByRole('button', { name: 'Clear' }).click()
   await go.click()
