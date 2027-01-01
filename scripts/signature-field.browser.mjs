@@ -54,7 +54,8 @@ const pad = page => page.locator('.pad').evaluate(node => { const { x, y, width,
 const ink = page => page.locator('.pad path').evaluate(node => { const { x, y, width, height } = node.getBoundingClientRect(); return [x, y, x + width, y + height] })
 const range = points => [Math.min(...points.map(p => p[0])), Math.min(...points.map(p => p[1])), Math.max(...points.map(p => p[0])), Math.max(...points.map(p => p[1]))]
 const near = (found, wanted, limit, text) => found.forEach((value, i) => assert.ok(Math.abs(value - wanted[i]) <= limit, `${text}: ${found} instead of ${wanted}`))
-const middle = page => page.locator('.pad').evaluate(node => node.scrollIntoView({ block: 'center' }))
+// WebKit scrolls on its own thread: without the pause the first touch still lands on the old place.
+const middle = async page => { await page.locator('.pad').evaluate(node => node.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300) }
 async function draw(page, engine, label) {
   await middle(page)
   const area = await pad(page), before = await page.evaluate(() => scrollY)
@@ -62,7 +63,7 @@ async function draw(page, engine, label) {
   for (const line of lines) await stroke(page, engine, line)
   assert.equal(await page.evaluate(() => scrollY), before, `${label}: the page scrolled while signing`)
   // The line is 3 wide, a browser may or may not count it in.
-  near(await ink(page), range(lines.flat()), 4, `${label}: the line is not under the finger`)
+  near(await ink(page), range(lines.flat()), 3, `${label}: the line is not under the finger`)
   return area
 }
 
@@ -103,7 +104,7 @@ async function walk([engine, width, height]) {
     const line = [[.05, .9], [.95, .85]].map(([x, y]) => [turned.x + turned.width * x, turned.y + turned.height * y])
     await stroke(page, engine, [line[0], [(line[0][0] + line[1][0]) / 2, (line[0][1] + line[1][1]) / 2], line[1]])
     const both = await ink(page)
-    near(both, [Math.min(moved[0], line[0][0]), moved[1], Math.max(moved[2], line[1][0]), Math.max(moved[3], line[0][1])], 4, `${label}: the line after turning`)
+    near(both, [Math.min(moved[0], line[0][0]), moved[1], Math.max(moved[2], line[1][0]), Math.max(moved[3], line[0][1])], 3, `${label}: the line after turning`)
     await page.screenshot({ path: join(out, `${label}-turned.png`) })
     await page.setViewportSize({ width, height })
     await middle(page)
