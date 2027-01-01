@@ -1,0 +1,29 @@
+name: Signature field checks
+on:
+  push:
+    branches: [claude/big-signature-field]
+permissions:
+  contents: read
+jobs:
+  field:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node --test scripts/client-approval.test.mjs
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Sign on phones of several sizes
+        run: |
+          git fetch --depth 1 origin main
+          mkdir -p artifacts/live-site && git archive FETCH_HEAD | tar -x -C artifacts/live-site
+          node scripts/signature-field.browser.mjs
+      # Invented people and prices only. Printed as text, so they can be read where GitHub's file storage is out of reach.
+      - name: Pictures
+        if: always()
+        run: |
+          for picture in artifacts/signature-field/*.png; do echo "PICTURE $(basename "$picture")"; base64 -w 8000 "$picture"; done
+          echo "PICTURE end"
