@@ -75,3 +75,4 @@ without changing its shape, into the 1000 x 360 box that the server checks and t
 Checks: `scripts/signature-field.browser.mjs` (workflow "Signature field checks"), 14 screens, Chromium and WebKit. Not tried on a real phone.
 Live: `main` 666b79d and the next commit, which only changes `?v=` in `sign/index.html`. Undo: revert both. After a push wait about a minute before opening a file under
 its new `?v=` address: opened too early, the old file stays cached under the new address.
+Then one more: the red hint under the field goes away with the first touch (before, it stayed until the next press, though the signature was accepted). Undo: revert that commit alone.
