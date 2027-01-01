@@ -55,8 +55,13 @@ const pad = page => page.locator('.pad').evaluate(node => { const { x, y, width,
 const ink = page => page.locator('.pad path').evaluate(node => { const { x, y, width, height } = node.getBoundingClientRect(); return [x, y, x + width, y + height] })
 const range = points => [Math.min(...points.map(p => p[0])), Math.min(...points.map(p => p[1])), Math.max(...points.map(p => p[0])), Math.max(...points.map(p => p[1]))]
 const near = (found, wanted, limit, text) => found.forEach((value, i) => assert.ok(Math.abs(value - wanted[i]) <= limit, `${text}: ${found} instead of ${wanted}`))
-// WebKit scrolls on its own thread: without the pause the first touch still lands on the old place.
-const middle = async page => { await page.locator('.pad').evaluate(node => node.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300) }
+// Scrolled by hand: scrollIntoView of an svg stops short in WebKit, and the touch would land below the screen.
+const middle = async page => {
+  await page.locator('.pad').evaluate(node => { const { top, height } = node.getBoundingClientRect(); scrollBy(0, top + height / 2 - innerHeight / 2) })
+  await page.waitForTimeout(300)
+  const area = await pad(page), screen = page.viewportSize().height
+  assert.ok(area.y >= 0 && area.y + area.height <= screen, `the whole field is not visible at once: ${area.y} ${area.height} ${screen}`)
+}
 async function draw(page, engine, label) {
   await middle(page)
   const area = await pad(page), before = await page.evaluate(() => scrollY)
