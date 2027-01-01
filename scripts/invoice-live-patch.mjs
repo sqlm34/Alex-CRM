@@ -20,18 +20,21 @@ const oneLine = code => code.trim().replace(/\s*\n\s*/g, ' ')
 export const block = oneLine(`var ${name} = (() => {\n${own}\nreturn { buildInvoicePdf: (invoice) => buildInvoicePdf(invoice, { logo: INVOICE_LOGO_JPEG_BASE64, money: formatMoney, paymentDate: formatInvoicePaymentDate }) };\n})();`)
 if (/[^\x20-\x7e]/.test(block)) throw Error('unexpected character')
 const from = '  return buildInvoicePdf({\n', to = `  return ${name}.buildInvoicePdf({\n`
-export const edits = [[from, to]]
+// The day on the PDF is the day in Indianapolis. It was the day in Greenwich, so in the evening the invoice had tomorrow's date. Released a few minutes after the rest.
+const day = '    invoiceDate: formatInvoiceDateOnly((/* @__PURE__ */ new Date()).toISOString()),\n'
+const localDay = '    invoiceDate: formatInvoiceDateOnly(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Indiana/Indianapolis" }).format(/* @__PURE__ */ new Date())),\n'
+export const edits = [[from, to], [day, localDay]]
 const helpers = ['var INVOICE_LOGO_JPEG_BASE64 = ', 'function formatMoney(value) {\n  return `$${normalizeInvoiceValue(value).toFixed(2)}`;\n}', 'function formatInvoicePaymentDate(value) {', 'function createInvoicePdf(job, invoiceNumber) {']
 // The Workiz link's own patch script takes everything from its title to the end of the file as the link, so this block goes before it.
 const link = '\n// CRM <-> Workiz link (branch feat/workiz-sync).'
 
 export function applyPatch(live) {
   if (live.includes(name)) throw Error('already in the live bundle')
-  for (const text of [...helpers, from]) if (live.split(text).length !== 2) throw Error(`not found exactly once in the live bundle: ${text.trim().slice(0, 70)}`)
+  for (const text of [...helpers, from, day]) if (live.split(text).length !== 2) throw Error(`not found exactly once in the live bundle: ${text.trim().slice(0, 70)}`)
   if (live.split(link).length > 2) throw Error('the Workiz link is there twice')
-  const put = live.replace(from, () => to)
+  const put = live.replace(from, () => to).replace(day, () => localDay)
   const out = live.includes(link) ? put.replace(link, () => block + link) : put + block
-  if (out.replace(block, () => '').replace(to, () => from) !== live) throw Error('live code changed')
+  if (out.replace(block, () => '').replace(to, () => from).replace(localDay, () => day) !== live) throw Error('live code changed')
   return out
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

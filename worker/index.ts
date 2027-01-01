@@ -5492,7 +5492,7 @@ function createInvoicePdf(job: JobPayload, invoiceNumber?: string) {
 
   return buildInvoicePdf({
     invoiceNumber: invoiceNumber || fallbackInvoiceNumber(job.id),
-    invoiceDate: formatInvoiceDateOnly(new Date().toISOString()),
+    invoiceDate: formatInvoiceDateOnly(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Indiana/Indianapolis' }).format(new Date())), // the day in Indianapolis, also in the evening
     dueDate: formatInvoiceDateOnly(job.service_date || new Date().toISOString()),
     customerName: job.customer,
     customerAddress: job.address,

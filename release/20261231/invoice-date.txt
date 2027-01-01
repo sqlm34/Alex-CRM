@@ -1,0 +1,1 @@
+    invoiceDate: formatInvoiceDateOnly(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Indiana/Indianapolis" }).format(/* @__PURE__ */ new Date())),
