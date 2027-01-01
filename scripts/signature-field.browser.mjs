@@ -130,6 +130,63 @@ async function walk([engine, width, height]) {
   return `${label}: field ${size}, saved ${right - left}x${bottom - top}`
 }
 
+// The red hint: only after a press without a signature, gone with the first touch of the field, and a signed field is always accepted.
+async function hints(engine, width, height) {
+  const label = `hints ${engine}-${width}x${height}`, hint = 'Please sign in the box above.'
+  const start = async () => {
+    const page = await openPage(engine, width, height)
+    await page.goto(`${origin}/sign/#${await request()}`)
+    const go = page.getByRole('button', { name: 'Sign and approve' }), shown = () => page.getByText(hint).isVisible()
+    await go.waitFor()
+    return { page, go, shown, clear: () => page.getByRole('button', { name: 'Clear' }).click(), accepted: async () => { await go.click(); await page.getByRole('heading', { name: 'Signed, thank you' }).waitFor(); await page.context().close() } }
+  }
+  const first = await start()
+  await draw(first.page, engine, label)
+  assert.equal(await first.shown(), false, `${label}: a hint without a press`)
+  await first.page.screenshot({ path: join(out, `signed-field-${engine}.png`) })
+  await first.accepted()
+
+  const empty = await start()
+  await empty.go.click()
+  assert.equal(await empty.shown(), true, `${label}: no hint on an empty field`)
+  // At the very bottom of the page, where a shorter page would move the field under the finger.
+  await empty.page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+  await empty.page.waitForTimeout(300)
+  const area = await pad(empty.page), at = (x, y) => [area.x + area.width * x, area.y + area.height * y], line = [at(.1, .8), at(.4, .6), at(.9, .8)]
+  await stroke(empty.page, engine, line)
+  assert.deepEqual(await pad(empty.page), area, `${label}: the field moved`)
+  near(await ink(empty.page), range(line), 3, `${label}: the line after the hint`)
+  assert.equal(await empty.shown(), false, `${label}: the hint stays after signing`)
+  await empty.accepted()
+
+  const again = await start()
+  await draw(again.page, engine, label)
+  await again.clear()
+  await again.go.click()
+  assert.equal(await again.shown(), true, `${label}: a cleared field was accepted`)
+  await draw(again.page, engine, label)
+  assert.equal(await again.shown(), false, `${label}: the hint stays after Clear and signing`)
+  await again.accepted()
+
+  const turned = await start()
+  await draw(turned.page, engine, label)
+  await turned.page.setViewportSize({ width: height, height: width })
+  await turned.page.waitForTimeout(300)
+  assert.equal(await turned.shown(), false)
+  await turned.accepted()
+
+  // The hint about the name goes away by typing, not by drawing.
+  const named = await start(), field = named.page.getByLabel('Your full name'), ask = named.page.getByText('Please type your full name.')
+  await field.fill('')
+  await named.go.click()
+  await draw(named.page, engine, label)
+  assert.equal(await ask.isVisible(), true)
+  await field.pressSequentially('Nora')
+  assert.equal(await ask.isVisible(), false)
+  await named.accepted()
+  return `${label}: all five ways accepted`
+}
+
 // Someone scribbles without end: the server still takes it.
 async function longest() {
   const secret = await request(), page = await openPage('chromium', 430, 740)
@@ -167,6 +224,8 @@ try {
   const run = async (label, work) => { try { console.log(await work()) } catch (error) { failures.push(label); console.error(`FAILED ${label}:`, error.message) } }
   if (browsers.chromium) await run('before', before)
   for (const size of sizes) await run(size.join(' '), () => walk(size))
+  if (browsers.chromium) await run('hints Android', () => hints('chromium', 390, 740))
+  if (browsers.webkit) await run('hints iPhone', () => hints('webkit', 390, 664))
   if (browsers.chromium) await run('longest', longest)
 
   // How the order in the live CRM shows a signature from the large field.
