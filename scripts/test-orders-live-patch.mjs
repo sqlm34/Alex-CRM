@@ -22,18 +22,20 @@ export const edits = [
   add("    count(*)::int as orders from jobs where created_at is not null and status<>'canceled'", not('phone')),
   add("    and j.status <> 'canceled'", not('j.phone')),
   add(`    from jobs where ${madeOwn} >= $1::date and ${madeOwn} < ($1::date + interval '1 month')`, not('phone')),
-  add("  join jobs j on j.id = d.job_id and j.status = 'complete'", " and right(regexp_replace(coalesce(j.phone,''),'[^0-9]','','g'),10)<>'4632488429'"),
 ]
+/** Profit on finished orders. In the live bundle this query is one line inside the route, so this is an insertion and not a whole line. */
+export const profit = ["join jobs j on j.id = d.job_id and j.status = 'complete'", " and right(regexp_replace(coalesce(j.phone,''),'[^0-9]','','g'),10)<>'4632488429'"]
 
 export function applyPatch(live) {
   if (live.includes('crm_stat_test_order')) throw Error('already in the live bundle')
   for (const [from] of edits) if (live.split(`\n${from}\n`).length !== 2) throw Error(`not a line found exactly once in the live bundle (${live.split(`\n${from}\n`).length - 1}): ${from.trim().slice(0, 90)}`)
-  const out = edits.reduce((text, [from, to]) => text.replace(`\n${from}\n`, () => `\n${to}\n`), live)
-  if (edits.reduce((text, [from, to]) => text.replace(`\n${to}\n`, () => `\n${from}\n`), out) !== live) throw Error('live code changed')
+  if (live.split(profit[0]).length !== 2) throw Error('the query of the profit is not there exactly once')
+  const out = edits.reduce((text, [from, to]) => text.replace(`\n${from}\n`, () => `\n${to}\n`), live).replace(profit[0], () => profit.join(''))
+  if (edits.reduce((text, [from, to]) => text.replace(`\n${to}\n`, () => `\n${from}\n`), out.replace(profit.join(''), () => profit[0])) !== live) throw Error('live code changed')
   return out
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (process.argv[2] === '--print') console.log(JSON.stringify(edits))
+  if (process.argv[2] === '--print') console.log(JSON.stringify({ edits, profit }))
   else {
     const live = readFileSync(process.argv[2], 'utf8'), out = applyPatch(live)
     writeFileSync(process.argv[3], out)

@@ -30,4 +30,4 @@ The owner's rule of Jan 2, 2027. An order is a test when the client's phone is t
 - Left out of: Orders by source and its chart, Orders created this month and its lists, Orders without a parts receipt, Calls that became orders (the call that made a test order) and New orders by source, Profit on finished orders.
 - Not touched: the money. A payment on a test order, and a part bought for one, still counts in Received and Parts.
 - One rule in `shared/testOrders.ts`; the site hides by it (it replaced the list of 14 ids), the server has the same number in `worker/statisticsStorage.ts` (version 8) and `worker/closedOrderProfit.ts`, and a test compares them.
-Release: `scripts/test-orders-live-patch.mjs` (12 lines) on e8f43fbe and `scripts/test-orders-web-patch.mjs` on 976eb0a.
+Release: `scripts/test-orders-live-patch.mjs` (11 lines and one insertion) on e8f43fbe and `scripts/test-orders-web-patch.mjs` on 976eb0a.
