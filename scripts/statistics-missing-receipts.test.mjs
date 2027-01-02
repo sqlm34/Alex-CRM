@@ -11,7 +11,7 @@ new Function('exports', ts.transpileModule(source, { compilerOptions: { module: 
 test('missing receipt orders match statistics month/count and follow confirmation/deletion', async () => {
   const db = new PGlite()
   try {
-    await db.exec(`create table jobs(id text primary key, customer text, appliance text, service_date date, status text, invoice numeric, finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text, created_at timestamptz);
+    await db.exec(`create table jobs(id text primary key, customer text, appliance text, service_date date, status text, invoice numeric, finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text, phone text, created_at timestamptz);
       create table parts_receipts(id text primary key,job_id text references jobs(id),status text,data jsonb,deleted_at timestamptz);
       insert into jobs(id,customer,appliance,service_date,status,invoice) values
       ('missing','One','Washer','2026-10-01','complete',200),('draft','Two','Dryer','2026-10-31','scheduled',300),

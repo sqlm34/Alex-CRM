@@ -30,7 +30,7 @@ jobs:
       - run: npm ci
       - if: matrix.part == 'source'
         run: |
-          npx tsc -b && npx eslint worker/statisticsStorage.ts src/StatisticsPage.tsx src/statistics.ts src/api.ts
+          npx tsc -b && npx eslint worker/statisticsStorage.ts worker/closedOrderProfit.ts shared/testOrders.ts src/StatisticsPage.tsx src/statistics.ts src/api.ts
           node --test scripts/statistics-*.test.mjs scripts/closed-order-profit.test.mjs scripts/inventory.test.mjs
       - name: Server bundle and site files as they are live, with this change added
         if: matrix.part == 'release'
@@ -41,8 +41,8 @@ jobs:
           here="$PWD/scripts"; cd "$RUNNER_TEMP"
           node "$here/approval-live-patch.mjs" base/index.js a.js && node "$here/part-marks-live-patch.mjs" a.js b.js
           node "$here/line-payments-live-patch.mjs" b.js c.js && node "$here/invoice-live-patch.mjs" c.js d.js
-          node "$here/quiet-db-live-patch.mjs" d.js live.js && node "$here/created-month-live-patch.mjs" live.js release.js
-          node "$here/created-month-web-patch.mjs" site
+          node "$here/quiet-db-live-patch.mjs" d.js live.js && node "$here/created-month-live-patch.mjs" live.js month.js && node "$here/test-orders-live-patch.mjs" month.js release.js
+          node "$here/created-month-web-patch.mjs" site && node "$here/test-orders-web-patch.mjs" site
           echo "STATISTICS_BUNDLE=$RUNNER_TEMP/release.js" >> "$GITHUB_ENV"; echo "APPROVAL_WORKER=$RUNNER_TEMP/release.js" >> "$GITHUB_ENV"; echo "SITE=$RUNNER_TEMP/site" >> "$GITHUB_ENV"
       - if: matrix.part == 'release'
         run: for test in statistics-created-month quiet-db-worker line-payments part-marks client-approval; do node --test "scripts/$test.test.mjs" || exit 1; done

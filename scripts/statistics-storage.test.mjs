@@ -15,14 +15,15 @@ test('monthly call conversion counts each ended call once and uses Indianapolis 
     await pool.query(`create schema ${schema}`)
     await pool.query(`create table receptionist_calls(provider_call_id text,started_at timestamptz,ended_at timestamptz,job_id text,outcome text);
       create table receptionist_web_sessions(provider_call_id text);
-      create table jobs(created_at timestamptz,booking_source text,booking_source_detail text,status text);
+      create table jobs(created_at timestamptz,booking_source text,booking_source_detail text,status text,id text,phone text);
+      ${exports.statisticsSchemaStatements.find(text => text.includes('function crm_stat_test_order'))};
       insert into receptionist_calls values
       ('a','2026-11-01T03:59:59Z',now(),'job','booked'),
       ('b','2026-11-01T04:00:00Z',now(),null,'ended'),
       ('c','2026-11-02T15:00:00Z',null,null,'in_progress'),
       ('d','2026-11-02T15:00:00Z',now(),null,'booked');
       insert into receptionist_web_sessions values ('b'),('b');
-      insert into jobs values ('2026-11-01T03:59:59Z','website',null,'scheduled'),
+      insert into jobs(created_at,booking_source,booking_source_detail,status) values ('2026-11-01T03:59:59Z','website',null,'scheduled'),
       ('2026-11-01T04:00:00Z','website','voice_assistant','scheduled'),
       ('2026-11-01T04:00:00Z',null,null,'canceled')`)
     const result = await exports.readAcquisitionStatistics({query: async (text,args) => (await pool.query(text,args)).rows})
@@ -52,7 +53,7 @@ test('persisted statistics: backfill, invoice math, expense lifecycle, edits, co
   const report = async month => (await query('select report from crm_monthly_statistics where month=$1', [month + '-01'])).rows[0].report
   try {
     await query(`create schema ${schema}`)
-    await query(`create table jobs(id text primary key, service_date date, status text, invoice numeric, finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text, created_at timestamptz);
+    await query(`create table jobs(id text primary key, service_date date, status text, invoice numeric, finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text, phone text, created_at timestamptz);
       create table parts_receipts(id text primary key,job_id text references jobs(id),status text,data jsonb,deleted_at timestamptz)`)
     await query(`insert into jobs(id,service_date,created_at,status,invoice) values ('a','2026-09-08','2026-09-04T16:00:00Z','complete',325),('b','2026-11-08','2026-10-08T16:00:00Z','scheduled',100)`)
     const migrate = async () => {
@@ -167,7 +168,7 @@ test('order status counts match drilldown lists, including canceled-only months 
   const pool = new pg.Pool({host:'127.0.0.1',port:Number(process.env.GOOGLE_ACTIONS_TEST_PORT || 55439),user:'webhook_test',password:'local-test-only',database:'webhook_test',options:`-c search_path=${schema}`})
   const sql = {query:async (text,args)=>(await pool.query(text,args)).rows}
   try {
-    await pool.query(`create schema ${schema}; create table jobs(id text,customer text,appliance text,service_date date,status text,finance_items jsonb default '[]',payments jsonb default '[]',invoice numeric,booking_source text,booking_source_detail text,created_at timestamptz);
+    await pool.query(`create schema ${schema}; create table jobs(id text,customer text,appliance text,service_date date,status text,finance_items jsonb default '[]',payments jsonb default '[]',invoice numeric,booking_source text,booking_source_detail text, phone text,created_at timestamptz);
       create table parts_receipts(id text primary key,job_id text,status text,data jsonb,deleted_at timestamptz);
       insert into jobs(id,customer,appliance,created_at,status) values ('done','Test','Washer','2026-11-01T04:00:00Z','complete'),('cancel','Test','Washer','2026-12-01T04:59:59Z','canceled'),
       ('active','Test','Washer','2026-11-15T12:00:00Z','scheduled'),('other','Test','Washer','2026-12-01T05:00:00Z','canceled'),

@@ -171,7 +171,7 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
         <StatisticsChart series={series} max={max} month={month} label={`Daily orders for ${monthLabel(month)}. Website ${series[0].total}, Phone ${series[1].total}, Google ${series[2].total}.`} />
         <dl className="statistics-legend">{series.filter(s => s.source !== 'Other' || s.total).map(s => <div key={s.source}><dt><i style={{ background: colors[series.indexOf(s)] }} />{s.source}</dt><dd>{s.total}</dd></div>)}</dl>
         {!totals.orders ? <p className="ui-none">No orders for this month.</p> : null}
-        <details><summary>How it is counted</summary><p className="statistics-basis">By the day the order was created, Indianapolis time. Canceled orders are not counted.</p></details>
+        <details><summary>How it is counted</summary><p className="statistics-basis">By the day the order was created, Indianapolis time. Canceled orders are not counted, and neither are test orders, the ones with the company's own number as the client's phone.</p></details>
       </section>
       {acquisition ? <section className="statistics-card" aria-label="Calls and bookings"><h2>Calls that became orders</h2>
         {[['Phone Emily', 'Emily on the phone'], ['Website voice', 'Voice on the website']].map(([source, name]) => {
@@ -206,7 +206,7 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
             {!statusOrders.orders?.length && <p>No matching orders for this month.</p>}
           </>}
         </div>}
-        <details><summary>How it is counted</summary><p className="statistics-basis">By the day the order was created, Indianapolis time. An order stays in its month even if the visit or the part comes later.</p></details>
+        <details><summary>How it is counted</summary><p className="statistics-basis">By the day the order was created, Indianapolis time. An order stays in its month even if the visit or the part comes later. Test orders, the ones with the company's own number as the client's phone, are not counted.</p></details>
       </section>
     </> : null}
     <section className="statistics-card" aria-label="Profit on closed orders"><h2>Profit on finished orders</h2>

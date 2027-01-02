@@ -1,7 +1,7 @@
 import type { neon } from '@neondatabase/serverless'
 
 // Reporting only: never updates the order, settlement ledger, or delivery queue.
-// Latest recorded transition to Done wins; a reopened order is not yet closed.
+// Latest recorded transition to Done wins; a reopened order is not yet closed. Test orders (shared/testOrders.ts) are left out.
 export const CLOSED_ORDER_PROFIT_SQL = `
   with bounds as (
     select ($1 || '-01')::date start_date,
@@ -19,7 +19,7 @@ export const CLOSED_ORDER_PROFIT_SQL = `
     coalesce(p.received, 0) received_cents, coalesce(cost.parts, 0) parts_cents,
     not crm_stat_diagnostic_only(j.finance_items) and coalesce(cost.entries, 0) = 0 as no_recorded_parts
   from done d cross join bounds b
-  join jobs j on j.id = d.job_id and j.status = 'complete'
+  join jobs j on j.id = d.job_id and j.status = 'complete' and right(regexp_replace(coalesce(j.phone,''),'[^0-9]','','g'),10)<>'4632488429'
   left join lateral (
     select sum(crm_stat_cents(crm_stat_number(payment->>'amount') * 100)) received
     from jsonb_array_elements(case when jsonb_typeof(j.payments) = 'array' then j.payments else '[]'::jsonb end) payment

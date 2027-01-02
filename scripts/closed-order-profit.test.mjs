@@ -20,7 +20,7 @@ test('closed-order profit uses latest Indianapolis Done, net receipts and all co
       create schema nestwise_integration;
       create table nestwise_integration.changes(job_id text, source_kind text, before_data jsonb, after_data jsonb, created_at timestamptz);
       create table jobs(id text primary key, customer text, service_date date, status text, invoice numeric,
-        finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text, created_at timestamptz not null default now());
+        finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text, phone text, created_at timestamptz not null default now());
       create table parts_receipts(id text primary key, job_id text references jobs(id), status text,
         data jsonb, deleted_at timestamptz, inventory_usage_id uuid);
       insert into jobs(id,customer,service_date,status,invoice,payments) values
@@ -33,8 +33,11 @@ test('closed-order profit uses latest Indianapolis Done, net receipts and all co
         ('open','Open','2025-12-01','scheduled',41,'[]'),
         ('later','Later','2025-12-01','complete',41,'[]'),
         ('legacy','Legacy','2025-12-01','complete',41,'[]'),
-        ('nov','November','2025-12-01','complete',41,'[]');
+        ('nov','November','2025-12-01','complete',41,'[]'),
+        ('test','Real name','2025-12-01','complete',41,'[]');
+      update jobs set phone='(463) 248-8429' where id='test';
       insert into nestwise_integration.changes values
+        ('test','job','{"status":"scheduled"}','{"status":"complete"}','2025-12-03 05:00Z'),
         ('a','job','{"status":"scheduled"}','{"status":"complete"}','2025-12-01 04:59Z'),
         ('a','job','{"status":"scheduled"}','{"status":"complete"}','2025-12-03 05:00Z'),
         ('a','job','{"status":"complete"}','{"status":"complete"}','2025-12-04 05:00Z'),

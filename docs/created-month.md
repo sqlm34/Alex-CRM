@@ -23,3 +23,11 @@ An order from the website, Emily or a connector is created when it is booked. On
 1. Server: `node scripts/created-month-live-patch.mjs <live-worker.js> <output.js>` or `--print`: 21 lines, each replaced with one line. It stops if the live code is not what it expects.
 2. Site: `node scripts/created-month-web-patch.mjs <copy of main>` adds `assets/index-created-month-20270102.js`, `index.html` points to it.
 Undo: promote the Worker from before and open Statistics once; revert the commit on `main`.
+
+# Test orders are never counted
+The owner's rule of Jan 2, 2027. An order is a test when the client's phone is the company's own number, (463) 248-8429. All 14 test orders had it and none of the other 213 orders did. The name is not used: nobody's order is guessed to be a test.
+- To make a test order: book it with that number. Nothing else to do; it is in no figure from the first minute. When it is canceled, it also disappears from the lists. To make it a real one, correct the phone.
+- Left out of: Orders by source and its chart, Orders created this month and its lists, Orders without a parts receipt, Calls that became orders (the call that made a test order) and New orders by source, Profit on finished orders.
+- Not touched: the money. A payment on a test order, and a part bought for one, still counts in Received and Parts.
+- One rule in `shared/testOrders.ts`; the site hides by it (it replaced the list of 14 ids), the server has the same number in `worker/statisticsStorage.ts` (version 8) and `worker/closedOrderProfit.ts`, and a test compares them.
+Release: `scripts/test-orders-live-patch.mjs` (12 lines) on e8f43fbe and `scripts/test-orders-web-patch.mjs` on 976eb0a.

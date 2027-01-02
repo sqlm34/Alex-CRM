@@ -17,7 +17,7 @@ const service = (...labels) => JSON.stringify(labels.map(label => ({ label, amou
 export async function crm() {
   const db = new PGlite()
   await db.exec(`create table jobs(id text primary key, customer text, appliance text, service_date date, status text, invoice numeric, finance_items jsonb default '[]',
-      payments jsonb default '[]', booking_source text, booking_source_detail text, created_at timestamptz not null default now());
+      payments jsonb default '[]', booking_source text, booking_source_detail text, phone text, created_at timestamptz not null default now());
     create table parts_receipts(id text primary key,job_id text references jobs(id),status text,data jsonb,deleted_at timestamptz);
     create table receptionist_calls(provider_call_id text,started_at timestamptz,ended_at timestamptz,job_id text,outcome text);
     create table receptionist_web_sessions(provider_call_id text);`)

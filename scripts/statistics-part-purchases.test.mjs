@@ -12,7 +12,7 @@ test('paid parts drill-down matches the persisted monthly cash metric and return
   const db = new PGlite()
   try {
     await db.exec(`create table jobs(id text primary key, service_date date, status text, invoice numeric,
-      finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text, created_at timestamptz not null default now());
+      finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text, phone text, created_at timestamptz not null default now());
       create table parts_receipts(id text primary key, job_id text references jobs(id), status text,
         data jsonb, deleted_at timestamptz, inventory_usage_id uuid);
       insert into jobs(id,service_date,status,invoice) values ('linked-job','2026-12-04','complete',325);`)
