@@ -1,5 +1,9 @@
 # Statistics: an order counts in the month it was created in
 
+Live since Jan 2, 2027, 6:20 AM (Indianapolis), on the owner's yes: Worker e8f43fbe-f127-4d65-ba6d-1502210ebba1 (the version before, 258bb71e, plus exactly the 21 lines), site main 976eb0a. The next CRM release has to be built on these two.
+Undo: Cloudflare > alex-crm-api > Deployments > promote 258bb71e-1d55-4603-9e26-6d5bf1c2d4df and open Statistics once; `git revert 976eb0a` on `main`.
+Checked live: January 0 orders (was 10), December 49 (was 42), 16 lists of four months against a separate count from the raw orders, two orders of Oct 31 in the evening, the sums over all months and the money of every month unchanged, 227 orders identical before and after.
+
 The owner's ask of Jan 2, 2027: January showed 10 orders although none had come in. They were created in December with a visit in January, and the page counted by the day of the visit.
 
 Now Orders by source with its chart, Orders created this month with its lists, and Orders without a parts receipt go by the day the order was created, Indianapolis time. They agree with each other and with "New orders by source", which already did.
