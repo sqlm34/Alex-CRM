@@ -25,6 +25,9 @@ An order from the website, Emily or a connector is created when it is booked. On
 Undo: promote the Worker from before and open Statistics once; revert the commit on `main`.
 
 # Test orders are never counted
+Live since Jan 2, 2027, 6:36 AM (Indianapolis): Worker 163fe0b5-ae4c-4e59-8246-59408608a737 (e8f43fbe plus 12 lines), site main 1e5a1b5. The next CRM release has to be built on these two.
+Undo: promote e8f43fbe-f127-4d65-ba6d-1502210ebba1 and open Statistics once; `git revert 1e5a1b5` on `main`.
+Checked live: 24 lists of six months against a separate count, no test order inside, 213 real orders = the sum of the months, money and orders unchanged, History still shows 203 orders.
 The owner's rule of Jan 2, 2027. An order is a test when the client's phone is the company's own number, (463) 248-8429. All 14 test orders had it and none of the other 213 orders did. The name is not used: nobody's order is guessed to be a test.
 - To make a test order: book it with that number. Nothing else to do; it is in no figure from the first minute. When it is canceled, it also disappears from the lists. To make it a real one, correct the phone.
 - Left out of: Orders by source and its chart, Orders created this month and its lists, Orders without a parts receipt, Calls that became orders (the call that made a test order) and New orders by source, Profit on finished orders.
