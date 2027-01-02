@@ -80,7 +80,7 @@ test('invoice scan saves review only and repeated upload reuses recognition with
 test('inventory API imports once, posts expenses into existing statistics and adjusts cost without changing stock',async()=>{
   const db=new PGlite()
   try{
-    await db.exec(`create table jobs(id text primary key,customer text,service_date date,status text,invoice numeric,finance_items jsonb default '[]',payments jsonb default '[]',booking_source text,booking_source_detail text);
+    await db.exec(`create table jobs(id text primary key,customer text,service_date date,status text,invoice numeric,finance_items jsonb default '[]',payments jsonb default '[]',booking_source text,booking_source_detail text,created_at timestamptz not null default '2026-10-22T16:00:00Z');
       insert into jobs(id,customer,service_date,status,invoice) values('job1','John Smith','2026-10-22','scheduled',150),('job2','John','2026-10-22','scheduled',89)`)
     for(const statement of load('worker/receiptStorage.ts').receiptSchemaStatements)await db.exec(statement)
     const migration=readFileSync('migrations/2026-10-22_parts_inventory.sql','utf8')

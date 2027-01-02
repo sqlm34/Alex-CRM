@@ -6,7 +6,7 @@ gross, confirmed parts costs, recorded fees, net, and missing-receipt counts.
 The phone fetches reports once per page opening; switching months is local.
 
 The first authorized call installs `worker/statisticsStorage.ts` atomically
-and backfills every existing service month. No original orders, payments,
+and backfills every existing month. No original orders, payments,
 attachments or receipts are modified. Installation locks the two source tables
 briefly to avoid gaps between backfill and trigger activation. A version marker
 prevents repeated installation on Worker cold starts.
@@ -17,8 +17,9 @@ date/source changes and receipt confirmation/void/discard. An advisory
 transaction lock serializes report updates. Rollback rolls back the report too.
 Unrelated job edits do not refresh reports. Reads never rescan orders or receipts.
 
-Accounting basis is unchanged: non-canceled orders by service month, including
-unpaid invoices and invoice tax. Net subtracts recorded confirmed parts expenses
+Since version 7 an order belongs to the month it was created in, by the Indianapolis
+calendar (`crm_stat_created_date`), not the month of the visit; see `docs/created-month.md`.
+Non-canceled orders are counted, including unpaid invoices and invoice tax. Net subtracts recorded confirmed parts expenses
 and payment fees, not unrecorded costs or tax remittances. Old months without
 receipts remain provisional; a missing receipt is not evidence of zero real cost.
 

@@ -1,0 +1,56 @@
+name: Statistics by the month of creation
+on:
+  push:
+    branches: [claude/clean-month-statistics]
+    paths-ignore: ["docs/**"]
+permissions:
+  contents: read
+env:
+  BROWSER_CHANNEL: chrome
+  GOOGLE_ACTIONS_TEST_PORT: "5432"
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [source, release]
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: webhook_test, POSTGRES_PASSWORD: local-test-only, POSTGRES_DB: webhook_test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U webhook_test -d webhook_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - if: matrix.part == 'source'
+        run: |
+          npx tsc -b && npx eslint worker/statisticsStorage.ts src/StatisticsPage.tsx src/statistics.ts src/api.ts
+          node --test scripts/statistics-*.test.mjs scripts/closed-order-profit.test.mjs scripts/inventory.test.mjs
+      - name: Server bundle and site files as they are live, with this change added
+        if: matrix.part == 'release'
+        run: |
+          git fetch --depth 1 origin feat/claude-connector && git worktree add ../base FETCH_HEAD && ln -s "$PWD/node_modules" ../base/node_modules
+          (cd ../base && npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/base")
+          git fetch --depth 1 origin 206ff0fd6e276273625b509239f5cbf8692b164d && mkdir -p "$RUNNER_TEMP/site" && git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/site"
+          here="$PWD/scripts"; cd "$RUNNER_TEMP"
+          node "$here/approval-live-patch.mjs" base/index.js a.js && node "$here/part-marks-live-patch.mjs" a.js b.js
+          node "$here/line-payments-live-patch.mjs" b.js c.js && node "$here/invoice-live-patch.mjs" c.js d.js
+          node "$here/quiet-db-live-patch.mjs" d.js live.js && node "$here/created-month-live-patch.mjs" live.js release.js
+          node "$here/created-month-web-patch.mjs" site
+          echo "STATISTICS_BUNDLE=$RUNNER_TEMP/release.js" >> "$GITHUB_ENV"; echo "APPROVAL_WORKER=$RUNNER_TEMP/release.js" >> "$GITHUB_ENV"; echo "SITE=$RUNNER_TEMP/site" >> "$GITHUB_ENV"
+      - if: matrix.part == 'release'
+        run: for test in statistics-created-month quiet-db-worker line-payments part-marks client-approval; do node --test "scripts/$test.test.mjs" || exit 1; done
+      - if: matrix.part == 'release'
+        run: node scripts/created-month.browser.mjs
+      # Invented people and prices only
+      - name: Pictures
+        if: always() && matrix.part == 'release'
+        run: |
+          for picture in artifacts/created-month/*.png; do echo "PICTURE $(basename "$picture")"; base64 -w 8000 "$picture"; done
+          echo "PICTURE end"

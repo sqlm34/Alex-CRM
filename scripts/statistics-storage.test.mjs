@@ -52,9 +52,9 @@ test('persisted statistics: backfill, invoice math, expense lifecycle, edits, co
   const report = async month => (await query('select report from crm_monthly_statistics where month=$1', [month + '-01'])).rows[0].report
   try {
     await query(`create schema ${schema}`)
-    await query(`create table jobs(id text primary key, service_date date, status text, invoice numeric, finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text);
+    await query(`create table jobs(id text primary key, service_date date, status text, invoice numeric, finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text, created_at timestamptz);
       create table parts_receipts(id text primary key,job_id text references jobs(id),status text,data jsonb,deleted_at timestamptz)`)
-    await query(`insert into jobs(id,service_date,status,invoice) values ('a','2026-09-04','complete',325),('b','2026-10-08','scheduled',100)`)
+    await query(`insert into jobs(id,service_date,created_at,status,invoice) values ('a','2026-09-08','2026-09-04T16:00:00Z','complete',325),('b','2026-11-08','2026-10-08T16:00:00Z','scheduled',100)`)
     const migrate = async () => {
       const client = await pool.connect()
       try { await client.query('begin'); for (const statement of exports.statisticsSchemaStatements) await client.query(statement); await client.query('commit') }
@@ -76,6 +76,8 @@ test('persisted statistics: backfill, invoice math, expense lifecycle, edits, co
     assert.equal((await report('2026-09')).net, 30829)
     assert.deepEqual((await report('2026-09')).days, [{ day: 4, source: 'Google', count: 1 }])
     await query("update jobs set service_date='2026-10-04' where id='a'")
+    assert.equal((await report('2026-09')).orders, 1, 'a new day of the visit moves nothing')
+    await query("update jobs set created_at='2026-10-04T16:00:00Z' where id='a'")
     assert.equal((await report('2026-09')).orders, 0)
     assert.equal((await report('2026-10')).net, 40829)
     await query("update jobs set status='canceled' where id='a'")
@@ -100,8 +102,8 @@ test('persisted statistics: backfill, invoice math, expense lifecycle, edits, co
     await report('2026-09'); await report('2026-10')
     assert.deepEqual((await query('select updated_at from crm_monthly_statistics order by month')).rows, before)
     // One November visit, two payments in different Indianapolis calendar months.
-    await query(`insert into jobs(id,service_date,status,invoice,payments) values
-      ('cash','2026-11-02','complete',300,'[
+    await query(`insert into jobs(id,service_date,created_at,status,invoice,payments) values
+      ('cash','2026-11-02','2026-11-02T16:00:00Z','complete',300,'[
         {"id":"oct","amount":100,"createdAt":"2026-10-30T16:00:00Z","status":"paid"},
         {"id":"nov","amount":200,"createdAt":"2026-11-02T16:00:00Z","status":"succeeded","processingFeeCents":500},
         {"amount":999,"createdAt":"2026-11-02T16:00:00Z","status":"pending"},
@@ -110,7 +112,7 @@ test('persisted statistics: backfill, invoice math, expense lifecycle, edits, co
     assert.equal((await report('2026-10')).received,10000)
     assert.equal((await report('2026-11')).received,20000)
     assert.equal((await report('2026-11')).receivedNet,19500)
-    await query("update jobs set service_date='2026-12-03',status='canceled' where id='cash'")
+    await query("update jobs set service_date='2026-12-03',created_at='2026-12-03T16:00:00Z',status='canceled' where id='cash'")
     assert.equal((await report('2026-10')).received,10000)
     assert.equal((await report('2026-11')).received,20000)
     assert.equal((await report('2026-11')).awaitingCompletion,0)
@@ -134,8 +136,8 @@ test('persisted statistics: backfill, invoice math, expense lifecycle, edits, co
       ['mixed', [{label:'Service call',amount:89},{label:'Parts',amount:200}]],
       ['same-price', [{label:'Parts',amount:89}]],
       ['empty', []], ['unknown', null], ['malformed', [null]],
-    ]) await query(`insert into jobs(id,service_date,status,invoice,finance_items)
-      values($1,'2027-01-04','complete',89,$2)`,[id,JSON.stringify(items)])
+    ]) await query(`insert into jobs(id,service_date,created_at,status,invoice,finance_items)
+      values($1,'2027-02-04','2027-01-04T16:00:00Z','complete',89,$2)`,[id,JSON.stringify(items)])
     const sql = {query: async (text,args) => (await query(text,args)).rows}
     let missing = await exports.readOrdersWithoutReceipts(sql,'2027-01')
     assert.deepEqual(missing.orders.map(row=>row.id).sort(),['empty','malformed','mixed','same-price','unknown'])
@@ -165,10 +167,12 @@ test('order status counts match drilldown lists, including canceled-only months 
   const pool = new pg.Pool({host:'127.0.0.1',port:Number(process.env.GOOGLE_ACTIONS_TEST_PORT || 55439),user:'webhook_test',password:'local-test-only',database:'webhook_test',options:`-c search_path=${schema}`})
   const sql = {query:async (text,args)=>(await pool.query(text,args)).rows}
   try {
-    await pool.query(`create schema ${schema}; create table jobs(id text,customer text,appliance text,service_date date,status text);
-      insert into jobs values ('done','Test','Washer','2026-11-01','complete'),('cancel','Test','Washer','2026-11-30','canceled'),
-      ('active','Test','Washer','2026-11-15','scheduled'),('other','Test','Washer','2026-12-01','canceled'),
+    await pool.query(`create schema ${schema}; create table jobs(id text,customer text,appliance text,service_date date,status text,finance_items jsonb default '[]',payments jsonb default '[]',invoice numeric,booking_source text,booking_source_detail text,created_at timestamptz);
+      create table parts_receipts(id text primary key,job_id text,status text,data jsonb,deleted_at timestamptz);
+      insert into jobs(id,customer,appliance,created_at,status) values ('done','Test','Washer','2026-11-01T04:00:00Z','complete'),('cancel','Test','Washer','2026-12-01T04:59:59Z','canceled'),
+      ('active','Test','Washer','2026-11-15T12:00:00Z','scheduled'),('other','Test','Washer','2026-12-01T05:00:00Z','canceled'),
       ('no-date','Test','Washer',null,'complete')`)
+    await pool.query(['begin', ...exports.statisticsSchemaStatements, 'commit'].join(';\n'))
     let counts = await exports.readOrderStatusStatistics(sql)
     assert.deepEqual(counts,[{month:'2026-12',total:1,completed:0,canceled:1,active:0},{month:'2026-11',total:3,completed:1,canceled:1,active:1}])
     for(const [filter,ids] of [['all',['cancel','active','done']],['complete',['done']],['canceled',['cancel']],['active',['active']]]) {

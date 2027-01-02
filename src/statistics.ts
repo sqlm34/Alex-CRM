@@ -1,5 +1,9 @@
 import type { JobListRow } from './supabase'
 
+const shortDay = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+/** An order is listed in the month it was created in, so its line says both days. */
+export const orderDays = (order: { service_date: string; created_on?: string }) =>
+  order.created_on ? `Created ${shortDay(order.created_on)}, visit ${shortDay(order.service_date)}` : order.service_date
 export const statisticsSources = ['Website', 'Phone', 'Google', 'Other'] as const
 export type StatisticsSource = typeof statisticsSources[number]
 export type AcquisitionStatistics = {

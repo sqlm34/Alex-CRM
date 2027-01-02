@@ -20,7 +20,7 @@ test('closed-order profit uses latest Indianapolis Done, net receipts and all co
       create schema nestwise_integration;
       create table nestwise_integration.changes(job_id text, source_kind text, before_data jsonb, after_data jsonb, created_at timestamptz);
       create table jobs(id text primary key, customer text, service_date date, status text, invoice numeric,
-        finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text);
+        finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text, created_at timestamptz not null default now());
       create table parts_receipts(id text primary key, job_id text references jobs(id), status text,
         data jsonb, deleted_at timestamptz, inventory_usage_id uuid);
       insert into jobs(id,customer,service_date,status,invoice,payments) values

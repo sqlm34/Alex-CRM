@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import { fetchStatistics, fetchOrdersWithoutReceipts, fetchStatisticsOrders, fetchStatisticsPartPurchases, fetchClosedOrderProfit, type ClosedOrderProfit, type MissingReceiptOrder, type StatisticsPartPurchase } from './api'
-import { savedSourceSeries, type MonthlyStatistics, type AcquisitionStatistics, type OrderStatusStatistics, type StatisticsView, type StatisticsOrderFilter } from './statistics'
+import { orderDays, savedSourceSeries, type MonthlyStatistics, type AcquisitionStatistics, type OrderStatusStatistics, type StatisticsView, type StatisticsOrderFilter } from './statistics'
 import './StatisticsPage.css'
 
 // Website, Phone, Google, Other: checked together for color-blind readers.
@@ -18,7 +18,7 @@ function StatisticsChart({ series, max, label, month }: { series: ReturnType<typ
   const shown = series.filter(s => s.source !== 'Other' || s.total)
   const dayLabel = (value: number) => new Date(`${month}-${String(value).padStart(2, '0')}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
   return <figure className="statistics-chart-container">
-    <figcaption className="statistics-readout">{day === null ? 'Orders per day' : <><b>{dayLabel(day)}</b> {shown.map(s => `${s.source} ${s.values[day - 1]}`).join(', ')}</>}</figcaption>
+    <figcaption className="statistics-readout">{day === null ? 'New orders per day' : <><b>{dayLabel(day)}</b> {shown.map(s => `${s.source} ${s.values[day - 1]}`).join(', ')}</>}</figcaption>
     <div className="statistics-chart" role="img" aria-label={label} onPointerLeave={() => setDay(null)}>
       <span className="statistics-chart-max">{max}</span>
       {Array.from({ length: days }, (_, index) => <div key={index} className={day === index + 1 ? 'active' : ''} onPointerEnter={() => setDay(index + 1)} onPointerDown={() => setDay(index + 1)}>
@@ -154,11 +154,11 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
           </button>
           {view.expanded && <div id="statistics-missing-receipts" className="statistics-missing-orders">
             <h3>Orders to check · {monthLabel(month)}</h3>
-            <p className="statistics-basis">No active confirmed parts receipt. Some orders may not require parts.</p>
+            <p className="statistics-basis">Orders created this month with no active confirmed parts receipt. Some may not require parts.</p>
             {missing?.key !== missingKey ? <p role="status">Loading orders...</p> : missing.error ? <p role="alert">{missing.error} <button type="button" onClick={() => setRevision(v => v + 1)}>Retry</button></p> : <>
               {missing.orders?.map(order => <button type="button" className="statistics-missing-order" key={order.id} disabled={!!opening} onClick={() => { setOpening(order.id); void onOpenJob(order.id).finally(() => setOpening('')) }}>
                 <strong>#{orderNumbers.get(order.id) || order.id}, {order.customer}</strong>
-                <span>{order.service_date}, {order.appliance}, {order.status.replaceAll('_', ' ')}</span>
+                <span>{orderDays(order)}, {order.appliance}, {order.status.replaceAll('_', ' ')}</span>
                 <span>{opening === order.id ? 'Opening...' : 'Open order →'}</span>
               </button>)}
               {!missing.orders?.length && <p>No orders need a receipt check for this month.</p>}
@@ -171,6 +171,7 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
         <StatisticsChart series={series} max={max} month={month} label={`Daily orders for ${monthLabel(month)}. Website ${series[0].total}, Phone ${series[1].total}, Google ${series[2].total}.`} />
         <dl className="statistics-legend">{series.filter(s => s.source !== 'Other' || s.total).map(s => <div key={s.source}><dt><i style={{ background: colors[series.indexOf(s)] }} />{s.source}</dt><dd>{s.total}</dd></div>)}</dl>
         {!totals.orders ? <p className="ui-none">No orders for this month.</p> : null}
+        <details><summary>How it is counted</summary><p className="statistics-basis">By the day the order was created, Indianapolis time. Canceled orders are not counted.</p></details>
       </section>
       {acquisition ? <section className="statistics-card" aria-label="Calls and bookings"><h2>Calls that became orders</h2>
         {[['Phone Emily', 'Emily on the phone'], ['Website voice', 'Voice on the website']].map(([source, name]) => {
@@ -186,7 +187,7 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
         <dl className="statistics-income">{['Website form', 'Website voice', 'ChatGPT', 'Claude', 'Phone Emily', 'Phone / manual', 'Google', 'Other'].map(source => <div key={source}><dt>{source}</dt><dd>{acquisition.orders.find(row => row.month === month && row.source === source)?.orders ?? 0}</dd></div>)}</dl></details>
         <details><summary>How it is counted</summary><p className="statistics-basis">Ended conversations by call date, not unique callers. Repeat calls and hangups are included, deleted conversations are not. Booked means an order was created, even if it was canceled later.</p></details>
       </section> : null}
-      <section className="statistics-card" aria-label="Order status"><h2>Orders this month</h2>
+      <section className="statistics-card" aria-label="Order status"><h2>Orders created this month</h2>
         {orderFilters.map(filter => <button key={filter.status} type="button" className="ui-line statistics-toggle"
           aria-expanded={view.orderStatus === filter.status} aria-controls="statistics-status-orders"
           onClick={() => { setOpenError(''); onViewChange({ ...view, month, orderStatus: view.orderStatus === filter.status ? undefined : filter.status }) }}>
@@ -199,12 +200,13 @@ export function StatisticsPage({ token, view, onViewChange, orderNumbers, onOpen
             {statusOrders.orders?.map(order => <button type="button" className="statistics-missing-order" key={order.id} disabled={!!opening}
               onClick={() => openOrder(order.id)}>
               <strong>#{orderNumbers.get(order.id) || order.id}, {order.customer}</strong>
-              <span>{order.service_date}, {order.appliance}, {order.status.replaceAll('_', ' ')}</span>
+              <span>{orderDays(order)}, {order.appliance}, {order.status.replaceAll('_', ' ')}</span>
               <span>{opening === order.id ? 'Opening...' : 'Open order →'}</span>
             </button>)}
             {!statusOrders.orders?.length && <p>No matching orders for this month.</p>}
           </>}
         </div>}
+        <details><summary>How it is counted</summary><p className="statistics-basis">By the day the order was created, Indianapolis time. An order stays in its month even if the visit or the part comes later.</p></details>
       </section>
     </> : null}
     <section className="statistics-card" aria-label="Profit on closed orders"><h2>Profit on finished orders</h2>

@@ -7,7 +7,7 @@ const exports={};
 new Function('exports',ts.transpileModule(readFileSync(new URL('../worker/statisticsStorage.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(exports);
 test('all received cash is recognized regardless of job status or parts; invoice alone never does',async()=>{
  const db=new PGlite();try{
- await db.exec(`create table jobs(id text primary key, service_date date, status text, invoice numeric, finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text);
+ await db.exec(`create table jobs(id text primary key, service_date date, status text, invoice numeric, finance_items jsonb default '[]', payments jsonb default '[]', booking_source text, booking_source_detail text, created_at timestamptz not null default now());
  create table parts_receipts(id text primary key,job_id text references jobs(id),status text,data jsonb,deleted_at timestamptz,inventory_usage_id text);`);
  await db.transaction(async tx=>{for(const sql of exports.statisticsSchemaStatements)await tx.exec(sql)});
  await db.exec(`insert into jobs(id,service_date,status,invoice,payments) values ('advance','2026-12-10','scheduled',300,'[{"amount":230,"status":"succeeded","createdAt":"2026-11-03T15:00:00Z"}]'),('invoice-only','2026-11-03','complete',355,'[]');`);

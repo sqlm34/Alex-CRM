@@ -70,6 +70,9 @@ export const statisticsSchemaStatements = [
       if value is null or value !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then return null;end if;
       d:=value::date;if to_char(d,'YYYY-MM-DD')<>value then return null;end if;return d;
     exception when invalid_datetime_format or datetime_field_overflow then return null;end $$`,
+  // An order belongs to the month it was created in, by the Indianapolis calendar. The day of the visit does not matter here.
+  `create or replace function crm_stat_created_date(created timestamptz) returns date language sql immutable as $$
+    select (created at time zone 'America/Indiana/Indianapolis')::date $$`,
   `create or replace function crm_refresh_statistics(target date) returns void language plpgsql as $$
     begin
       if target is null then return; end if;
@@ -77,7 +80,7 @@ export const statisticsSchemaStatements = [
       perform pg_advisory_xact_lock(810082026);
       insert into crm_monthly_statistics(month,report,updated_at)
       with eligible as (
-        select j.id, extract(day from j.service_date)::integer as day,
+        select j.id, extract(day from crm_stat_created_date(j.created_at))::integer as day,
           case when j.booking_source in ('google','google_maps') or j.booking_source_detail='actions_center' then 'Google'
             when j.booking_source='website' then 'Website' when coalesce(j.booking_source,'')='' then 'Phone' else 'Other' end as source,
           crm_stat_invoice(j.finance_items,j.invoice) as gross,
@@ -85,7 +88,7 @@ export const statisticsSchemaStatements = [
           case when crm_stat_diagnostic_only(j.finance_items) or exists(select 1 from parts_receipts r where r.job_id=j.id and r.status='confirmed' and r.deleted_at is null) then 0 else 1 end as missing,
           coalesce((select sum(greatest(0,round(crm_stat_number(p->>'processingFeeCents')))) from jsonb_array_elements(case when jsonb_typeof(j.payments)='array' then j.payments else '[]'::jsonb end) p
             where coalesce(p->>'voidedAt','')='' and lower(coalesce(p->>'status','')) in ('','succeeded','completed','paid','refunded')),0) as fees
-        from jobs j where j.service_date>=target and j.service_date<(target+interval '1 month') and j.status<>'canceled'
+        from jobs j where crm_stat_created_date(j.created_at)>=target and crm_stat_created_date(j.created_at)<(target+interval '1 month') and j.status<>'canceled'
       ), cash_parts as (
         select coalesce(sum(crm_stat_number(coalesce(r.data->>'expenseCents',r.data->>'totalCents'))),0) as paid
         from parts_receipts r where r.status='confirmed' and r.deleted_at is null
@@ -117,11 +120,11 @@ export const statisticsSchemaStatements = [
       on conflict(month) do update set report=excluded.report,updated_at=excluded.updated_at;
     end $$`,
   `create or replace function crm_jobs_statistics_trigger() returns trigger language plpgsql as $$ declare payment_month date; begin
-    if TG_OP='UPDATE' and row(OLD.service_date,OLD.status,OLD.invoice,OLD.finance_items,OLD.payments,OLD.booking_source,OLD.booking_source_detail)
-      is not distinct from row(NEW.service_date,NEW.status,NEW.invoice,NEW.finance_items,NEW.payments,NEW.booking_source,NEW.booking_source_detail) then return NEW; end if;
-    if TG_OP<>'INSERT' then perform crm_refresh_statistics(OLD.service_date); end if;
-    if TG_OP='INSERT' or (TG_OP='UPDATE' and date_trunc('month',NEW.service_date) is distinct from date_trunc('month',OLD.service_date)) then
-      perform crm_refresh_statistics(NEW.service_date);
+    if TG_OP='UPDATE' and row(OLD.created_at,OLD.status,OLD.invoice,OLD.finance_items,OLD.payments,OLD.booking_source,OLD.booking_source_detail)
+      is not distinct from row(NEW.created_at,NEW.status,NEW.invoice,NEW.finance_items,NEW.payments,NEW.booking_source,NEW.booking_source_detail) then return NEW; end if;
+    if TG_OP<>'INSERT' then perform crm_refresh_statistics(crm_stat_created_date(OLD.created_at)); end if;
+    if TG_OP='INSERT' or (TG_OP='UPDATE' and date_trunc('month',crm_stat_created_date(NEW.created_at)) is distinct from date_trunc('month',crm_stat_created_date(OLD.created_at))) then
+      perform crm_refresh_statistics(crm_stat_created_date(NEW.created_at));
     end if;
     for payment_month in
       select distinct date_trunc('month',crm_stat_payment_date(p,coalesce(NEW.id,OLD.id)))::date
@@ -133,9 +136,9 @@ export const statisticsSchemaStatements = [
   end $$`,
   `create or replace function crm_receipts_statistics_trigger() returns trigger language plpgsql as $$ declare target date; payment_month date; begin
     if TG_OP='UPDATE' and row(OLD.job_id,OLD.status,OLD.data,OLD.deleted_at) is not distinct from row(NEW.job_id,NEW.status,NEW.data,NEW.deleted_at) then return NEW; end if;
-    if TG_OP<>'INSERT' then select service_date into target from jobs where id=OLD.job_id; perform crm_refresh_statistics(target); end if;
+    if TG_OP<>'INSERT' then select crm_stat_created_date(created_at) into target from jobs where id=OLD.job_id; perform crm_refresh_statistics(target); end if;
     if TG_OP='INSERT' or (TG_OP='UPDATE' and NEW.job_id is distinct from OLD.job_id) then
-      select service_date into target from jobs where id=NEW.job_id; perform crm_refresh_statistics(target);
+      select crm_stat_created_date(created_at) into target from jobs where id=NEW.job_id; perform crm_refresh_statistics(target);
     end if;
     if TG_OP<>'INSERT' then perform crm_refresh_statistics(crm_stat_receipt_date(OLD.data->>'date'));end if;
     if TG_OP<>'DELETE' then perform crm_refresh_statistics(crm_stat_receipt_date(NEW.data->>'date'));end if;
@@ -147,14 +150,19 @@ export const statisticsSchemaStatements = [
   end $$`,
   `create or replace trigger crm_jobs_statistics after insert or update or delete on jobs for each row execute function crm_jobs_statistics_trigger()`,
   `create or replace trigger crm_receipts_statistics after insert or update or delete on parts_receipts for each row execute function crm_receipts_statistics_trigger()`,
-  `select crm_refresh_statistics(month) from (select distinct date_trunc('month',service_date)::date as month from jobs where service_date is not null) months`,
+  `select crm_refresh_statistics(month) from (select distinct date_trunc('month',crm_stat_created_date(created_at))::date as month from jobs where created_at is not null) months`,
   `select crm_refresh_statistics(month) from (
     select distinct date_trunc('month',crm_stat_payment_date(p,j.id))::date as month from jobs j
     cross join lateral jsonb_array_elements(case when jsonb_typeof(j.payments)='array' then j.payments else '[]'::jsonb end) p
     union select date_trunc('month',crm_stat_receipt_date(data->>'date'))::date from parts_receipts
     union select month from crm_monthly_statistics
   ) months where month is not null`,
-  `insert into crm_statistics_schema(version) values(6) on conflict do nothing`,
+  // A coming month that had only visits is empty now and would stay in the list of months.
+  `delete from crm_monthly_statistics where month>crm_stat_created_date(now()) and crm_stat_number(report->>'orders')=0
+    and crm_stat_number(report->>'received')=0 and crm_stat_number(report->>'receivedParts')=0`,
+  // Without the mark of version 6 the Worker from before puts its own counting back by itself, and this one puts this back after it.
+  `insert into crm_statistics_schema(version) values(7) on conflict do nothing`,
+  `delete from crm_statistics_schema where version=6`,
 ]
 
 let ready: Promise<void> | undefined
@@ -162,7 +170,7 @@ export async function ensureStatistics(sql: ReturnType<typeof neon>) {
   ready ??= (async () => {
     const tables = await sql.query(`select to_regclass('crm_statistics_schema') as name`) as { name: string | null }[]
     if (tables[0]?.name) {
-      const version = await sql.query('select version from crm_statistics_schema where version=6') as { version: number }[]
+      const version = await sql.query('select version from crm_statistics_schema where version=7 and not exists(select 1 from crm_statistics_schema where version=6)') as { version: number }[]
       if (version.length) return
     }
     await sql.transaction(statisticsSchemaStatements.map(statement => sql.query(statement)))
@@ -179,11 +187,11 @@ export async function readStatistics(sql: ReturnType<typeof neon>) {
 }
 
 export async function readOrderStatusStatistics(sql: ReturnType<typeof neon>) {
-  return sql.query(`select to_char(service_date,'YYYY-MM') as month,
+  return sql.query(`select to_char(crm_stat_created_date(created_at),'YYYY-MM') as month,
     count(*)::int as total, count(*) filter(where status='complete')::int as completed,
     count(*) filter(where status='canceled')::int as canceled,
     count(*) filter(where status is distinct from 'complete' and status is distinct from 'canceled')::int as active
-    from jobs where service_date is not null group by 1 order by 1 desc`)
+    from jobs where created_at is not null group by 1 order by 1 desc`)
 }
 
 export async function readAcquisitionStatistics(sql: ReturnType<typeof neon>) {
@@ -217,22 +225,25 @@ export async function readAcquisitionStatistics(sql: ReturnType<typeof neon>) {
 export async function readOrdersWithoutReceipts(sql: ReturnType<typeof neon>, month: string) {
   if (!/^(19|20|21)\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('Invalid statistics month')
   await ensureStatistics(sql)
-  const orders = await sql.query(`select j.id,j.customer,j.appliance,to_char(j.service_date,'YYYY-MM-DD') as service_date,j.status
-    from jobs j where j.service_date >= $1::date and j.service_date < ($1::date + interval '1 month')
+  const orders = await sql.query(`select j.id,j.customer,j.appliance,to_char(j.service_date,'YYYY-MM-DD') as service_date,
+    to_char(crm_stat_created_date(j.created_at),'YYYY-MM-DD') as created_on,j.status
+    from jobs j where crm_stat_created_date(j.created_at) >= $1::date and crm_stat_created_date(j.created_at) < ($1::date + interval '1 month')
     and j.status <> 'canceled'
     and not crm_stat_diagnostic_only(j.finance_items)
     and not exists(select 1 from parts_receipts r where r.job_id=j.id and r.status='confirmed' and r.deleted_at is null)
-    order by j.service_date desc,j.id`, [month + '-01'])
+    order by j.created_at desc,j.id`, [month + '-01'])
   return { month, orders }
 }
 
 export async function readStatisticsOrders(sql: ReturnType<typeof neon>, month: string, status: string) {
   if (!/^(19|20|21)\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('Invalid statistics month')
   if (!['all', 'complete', 'canceled', 'active'].includes(status)) throw new Error('Invalid order status')
-  const orders = await sql.query(`select id,customer,appliance,to_char(service_date,'YYYY-MM-DD') as service_date,status
-    from jobs where service_date >= $1::date and service_date < ($1::date + interval '1 month')
+  await ensureStatistics(sql)
+  const orders = await sql.query(`select id,customer,appliance,to_char(service_date,'YYYY-MM-DD') as service_date,
+    to_char(crm_stat_created_date(created_at),'YYYY-MM-DD') as created_on,status
+    from jobs where crm_stat_created_date(created_at) >= $1::date and crm_stat_created_date(created_at) < ($1::date + interval '1 month')
     and ($2='all' or status=$2 or ($2='active' and status is distinct from 'complete' and status is distinct from 'canceled'))
-    order by service_date desc,id`, [month + '-01', status])
+    order by created_at desc,id`, [month + '-01', status])
   return { month, status, orders }
 }
 

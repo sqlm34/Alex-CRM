@@ -326,7 +326,7 @@ export async function fetchClosedOrderProfit(month: string, token?: string, sign
   return data
 }
 
-export type MissingReceiptOrder = { id: string; customer: string; appliance: string; service_date: string; status: string }
+export type MissingReceiptOrder = { id: string; customer: string; appliance: string; service_date: string; created_on?: string; status: string }
 export type StatisticsPartPurchase = {
   id: string; jobId: string | null; date: string; supplier: string; countedCents: number; receiptCents: number | null;
   items: { description: string; partNumber: string; quantity: number | null; amountCents: number | null }[];
